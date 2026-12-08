@@ -1,6 +1,6 @@
 # LumaCore HR System
 
-A Java Swing desktop app for managing the employees, departments and payroll of LumaCore Engineering. It was built in NetBeans for the IT7008 project.
+A Java Swing desktop app for managing the employees, departments and payroll of LumaCore Engineering. It was built in NetBeans.
 
 ## Features
 - Add, edit and delete employees and departments, with input validation
