@@ -43,7 +43,7 @@ public class EmployeesPanel extends PagePanel {
     private static final int PAGE_SIZE = 8;
 
     /** Column captions. */
-    private static final String[] COLUMNS = {"Employee", "ID", "Department", "Annual Pay"};
+    private static final String[] COLUMNS = {"Employee", "ID", "Department", "Nationality", "Annual Pay"};
 
     private final JTextField searchField = new JTextField();
     private final JComboBox<Department> departmentFilter = new JComboBox<>();
@@ -122,10 +122,11 @@ public class EmployeesPanel extends PagePanel {
         for (int i = 0; i < COLUMNS.length; i++) {
             table.getColumnModel().getColumn(i).setCellRenderer(renderer);
         }
-        table.getColumnModel().getColumn(0).setPreferredWidth(360);
-        table.getColumnModel().getColumn(1).setPreferredWidth(140);
-        table.getColumnModel().getColumn(2).setPreferredWidth(240);
-        table.getColumnModel().getColumn(3).setPreferredWidth(160);
+        table.getColumnModel().getColumn(0).setPreferredWidth(340);
+        table.getColumnModel().getColumn(1).setPreferredWidth(120);
+        table.getColumnModel().getColumn(2).setPreferredWidth(230);
+        table.getColumnModel().getColumn(3).setPreferredWidth(170);
+        table.getColumnModel().getColumn(4).setPreferredWidth(160);
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -206,6 +207,9 @@ public class EmployeesPanel extends PagePanel {
                 });
                 break;
             case 3:
+                order = Comparator.comparing((Employee e) -> nationalityText(e));
+                break;
+            case 4:
                 order = Comparator.comparingInt(Employee::getPayLevel);
                 break;
             case 1:
@@ -339,11 +343,34 @@ public class EmployeesPanel extends PagePanel {
                             "Head", UITheme.PRIMARY_SOFT, UITheme.PRIMARY));
                 }
                 return StyledTable.badgeCell(table, row, name);
+            case 3:
+                HrTypes.Nationality group = employee.getProfile().getNationality();
+                if (group == null) {
+                    return StyledTable.badgeCell(table, row, Badges.of("Not set", Badges.AMBER));
+                }
+                return StyledTable.badgeCell(table, row, Badges.of(nationalityText(employee),
+                        group == HrTypes.Nationality.BAHRAINI ? Badges.RED
+                        : group == HrTypes.Nationality.GCC ? Badges.TEAL : Badges.GREY));
             default:
                 return StyledTable.textCell(table, row, null,
                         PayScale.formatAmount(employee.getAnnualPay()),
                         "Level " + employee.getPayLevel(), UITheme.TEXT_MUTED);
         }
+    }
+
+    /**
+     * Name: nationalityText
+     * Purpose: Returns the employee's nationality for the table.
+     *
+     * @param employee the employee
+     * @return the nationality, or an empty string
+     */
+    private static String nationalityText(Employee employee) {
+        String n = Nationalities.normalise(employee.getProfile().getCountryOfNationality());
+        if (n.isEmpty() && employee.getProfile().getNationality() != null) {
+            n = employee.getProfile().getNationality().getLabel();
+        }
+        return n;
     }
 
     /**

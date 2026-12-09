@@ -5,9 +5,18 @@ import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InvalidClassException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.io.ObjectStreamClass;
+import java.io.RandomAccessFile;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.NoSuchElementException;
 import java.util.Scanner;
 
@@ -19,8 +28,16 @@ import java.util.Scanner;
  * the complete HR system to and from a binary file (hrsystem.ser),
  * so all information is remembered between runs of the program.
  *
+ * <p>Version 4 hardening: saves go to a temporary file that is then moved
+ * over the old one in a single step, so a crash or power cut never leaves
+ * a half-written data file; loading accepts only the program's own
+ * classes and standard Java value classes (an allow-list), so a tampered
+ * file cannot run unexpected code; a lock file stops two copies of the
+ * program from overwriting each other; and a data file that cannot be
+ * loaded is set aside instead of being silently replaced.</p>
+ *
  * @author Hussain Alaskari
- * @version 2.0
+ * @version 4.0
  */
 public class DataManager {
 
@@ -38,6 +55,12 @@ public class DataManager {
 
     /** Message describing the outcome of the last load or save. */
     private String lastMessage;
+
+    /** Lock that stops a second copy of the program using the same data. */
+    private FileLock lock;
+
+    /** Where a damaged data file was moved to, if loading failed. */
+    private File quarantined;
 
     /**
      * Name: DataManager Constructor
@@ -100,8 +123,72 @@ public class DataManager {
             if (saved != null) {
                 return saved;
             }
+            String why = lastMessage;
+            quarantine();
+            HrSystem fresh = cleanStart();
+            lastMessage = why + " The damaged file was kept as "
+                    + (quarantined == null ? "-" : quarantined.getName()) + ". " + lastMessage;
+            return fresh;
         }
         return cleanStart();
+    }
+
+    /**
+     * Name: quarantine
+     * Purpose: Moves a data file that cannot be loaded aside (it is never
+     * deleted), so it can be examined or restored later.
+     *
+     * @return the new location, or null if it could not be moved
+     */
+    public File quarantine() {
+        if (!dataFile.exists()) {
+            return null;
+        }
+        File target = new File(dataFile.getAbsoluteFile().getParentFile(), dataFile.getName() + ".damaged-"
+                + DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now()));
+        try {
+            Files.move(dataFile.toPath(), target.toPath());
+            quarantined = target;
+        } catch (IOException e) {
+            quarantined = null;
+        }
+        return quarantined;
+    }
+
+    /**
+     * Name: getQuarantined
+     * Purpose: Returns where a damaged data file was moved, if any.
+     *
+     * @return the file or null
+     */
+    public File getQuarantined() {
+        return quarantined;
+    }
+
+    /**
+     * Name: acquireLock
+     * Purpose: Takes the lock file next to the data file so only one copy
+     * of the program works on the data at a time.
+     *
+     * @return true if this program now holds the lock
+     */
+    @SuppressWarnings("resource")
+    public boolean acquireLock() {
+        if (lock != null && lock.isValid()) {
+            return true;
+        }
+        try {
+            File lockFile = new File(dataFile.getAbsoluteFile().getParentFile(), "hrsystem.lock");
+            FileChannel channel = new RandomAccessFile(lockFile, "rw").getChannel();
+            lock = channel.tryLock();
+            if (lock == null) {
+                channel.close();
+                return false;
+            }
+            return true;
+        } catch (IOException | java.nio.channels.OverlappingFileLockException e) {
+            return false;
+        }
     }
 
     /**
@@ -117,7 +204,9 @@ public class DataManager {
         String message;
         try {
             system = loadStartupData();
-            message = lastMessage;
+            int seeded = DemoDataSeeder.seed(system);
+            message = lastMessage + (seeded > 0 ? " Sample HR details were generated for "
+                    + seeded + " employees." : "");
         } catch (FileNotFoundException exception) {
             system = new HrSystem();
             message = STARTUP_FILE + " was not found - started with an empty system.";
@@ -243,12 +332,26 @@ public class DataManager {
         if (system == null) {
             throw new NullPointerException("HR system cannot be null.");
         }
-        try (ObjectOutputStream output = new ObjectOutputStream(
-                new FileOutputStream(dataFile))) {
-            output.writeObject(system);
+        File folder = dataFile.getAbsoluteFile().getParentFile();
+        File tmp = new File(folder, "." + dataFile.getName() + ".tmp");
+        try {
+            try (FileOutputStream file = new FileOutputStream(tmp);
+                    ObjectOutputStream output = new ObjectOutputStream(file)) {
+                output.writeObject(system);
+                output.flush();
+                file.getFD().sync();
+            }
+            try {
+                Files.move(tmp.toPath(), dataFile.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomicNotSupported) {
+                Files.move(tmp.toPath(), dataFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            AppFiles.restrict(dataFile);
             lastMessage = "All changes saved.";
             return true;
         } catch (IOException exception) {
+            tmp.delete();
             lastMessage = "Data could not be saved: " + exception.getMessage();
             return false;
         }
@@ -262,10 +365,17 @@ public class DataManager {
      * example after the classes were changed and recompiled)
      */
     public HrSystem loadSystem() {
-        try (ObjectInputStream input = new ObjectInputStream(
-                new FileInputStream(dataFile))) {
-            HrSystem system = (HrSystem) input.readObject();
+        try (InputStream input = new FileInputStream(dataFile)) {
+            HrSystem system = readSafely(input);
             lastMessage = "Saved data loaded from " + DATA_FILE + ".";
+            int added = DemoDataSeeder.assignMissingNationalities(system);
+            if (added > 0) {
+                lastMessage += " Nationality added for " + added + " sample employees.";
+            }
+            int joined = DemoDataSeeder.assignMissingJoinDates(system);
+            if (joined > 0) {
+                lastMessage += " Join date added for " + joined + " sample employees.";
+            }
             return system;
         } catch (FileNotFoundException exception) {
             lastMessage = "Saved data file was not found.";
@@ -274,8 +384,79 @@ public class DataManager {
         } catch (IOException | ClassCastException exception) {
             lastMessage = "Saved data could not be loaded: " + exception.getMessage();
         } catch (ClassNotFoundException exception) {
-            lastMessage = "Saved data refers to a missing class.";
+            lastMessage = "Saved data refers to a missing or unexpected class.";
+        } catch (RuntimeException exception) {
+            lastMessage = "Saved data is damaged: " + exception;
         }
         return null;
+    }
+
+    /**
+     * Name: readSafely
+     * Purpose: Reads a serialized HR system accepting only an allow-list
+     * of classes: the program's own (package hrsystem), Java collections,
+     * dates, numbers, strings and colours. Anything else is rejected
+     * before it is created.
+     *
+     * @param in the stream
+     * @return the system
+     * @throws IOException if the stream is damaged
+     * @throws ClassNotFoundException if a class is not allowed
+     */
+    public static HrSystem readSafely(InputStream in) throws IOException, ClassNotFoundException {
+        try (ObjectInputStream input = new SafeObjectInputStream(in)) {
+            Object o = input.readObject();
+            if (!(o instanceof HrSystem)) {
+                throw new InvalidClassException("The file does not contain an HR system.");
+            }
+            return (HrSystem) o;
+        }
+    }
+
+    /** Object stream that only creates allowed classes. */
+    private static final class SafeObjectInputStream extends ObjectInputStream {
+
+        SafeObjectInputStream(InputStream in) throws IOException {
+            super(in);
+        }
+
+        @Override
+        protected Class<?> resolveClass(ObjectStreamClass desc) throws IOException, ClassNotFoundException {
+            String name = desc.getName();
+            if (!allowed(name)) {
+                throw new InvalidClassException(name, "class not allowed in the HR data file");
+            }
+            return super.resolveClass(desc);
+        }
+
+        private static boolean allowed(String name) {
+            String n = name;
+            while (n.startsWith("[")) {
+                n = n.substring(1);
+            }
+            if (n.length() == 1) {
+                return true; // primitive arrays
+            }
+            if (n.startsWith("L") && n.endsWith(";")) {
+                n = n.substring(1, n.length() - 1);
+            }
+            return n.startsWith("hrsystem.")
+                    || n.startsWith("java.lang.") && !n.startsWith("java.lang.reflect")
+                    && !n.startsWith("java.lang.invoke") && !n.equals("java.lang.Runtime")
+                    && !n.equals("java.lang.ProcessBuilder") && !n.equals("java.lang.Thread")
+                    || n.startsWith("java.time.")
+                    || n.startsWith("java.math.")
+                    || n.equals("java.util.ArrayList") || n.equals("java.util.LinkedList")
+                    || n.equals("java.util.HashMap") || n.equals("java.util.LinkedHashMap")
+                    || n.equals("java.util.TreeMap") || n.equals("java.util.HashSet")
+                    || n.equals("java.util.LinkedHashSet") || n.equals("java.util.TreeSet")
+                    || n.equals("java.util.EnumMap") || n.startsWith("java.util.EnumSet")
+                    || n.startsWith("java.util.RegularEnumSet") || n.startsWith("java.util.JumboEnumSet")
+                    || n.equals("java.util.Date") || n.startsWith("java.util.Collections$")
+                    || n.startsWith("java.util.Arrays$ArrayList") || n.startsWith("java.util.ImmutableCollections$")
+                    || n.equals("java.util.Locale")
+                    || n.equals("java.awt.Color") || n.startsWith("java.awt.color.")
+                    || n.equals("java.lang.Enum");
+        }
     }
 }

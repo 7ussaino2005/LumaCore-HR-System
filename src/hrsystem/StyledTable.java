@@ -210,10 +210,10 @@ public class StyledTable extends JTable {
      */
     public static JLabel textCell(StyledTable table, int row, javax.swing.Icon icon,
             String main, String secondary, Color mainColor) {
-        String html = "<html><div style='color:" + hex(mainColor) + "'>"
-                + ModalDialog.escape(main) + "</div>"
-                + (secondary == null ? "" : "<div style='color:#6B7280;margin-top:3px'>"
-                + ModalDialog.escape(secondary) + "</div>") + "</html>";
+        String html = "<html><div style='color:" + hex(mainColor) + "'><nobr>"
+                + ModalDialog.escape(main) + "</nobr></div>"
+                + (secondary == null ? "" : "<div style='color:#6B7280;margin-top:3px'><nobr>"
+                + ModalDialog.escape(secondary) + "</nobr></div>") + "</html>";
         JLabel label = new JLabel(html, icon, javax.swing.SwingConstants.LEFT);
         label.setFont(UITheme.font(Font.PLAIN, 14));
         label.setIconTextGap(18);

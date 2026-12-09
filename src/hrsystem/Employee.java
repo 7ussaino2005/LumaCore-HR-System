@@ -34,6 +34,12 @@ public class Employee implements Serializable {
     private int payLevel;
 
     /**
+     * Extended HR file (Bahrain HR modules). Null in data saved by
+     * version 2; created on first use so old files still load.
+     */
+    private EmployeeProfile profile;
+
+    /**
      * Name: Employee Constructor
      * Purpose: Creates a new employee with personal information and
      * a pay level. All data is validated before it is stored.
@@ -183,6 +189,76 @@ public class Employee implements Serializable {
      */
     public double getFortnightlyPay() {
         return PayScale.getFortnightlyAmount(payLevel);
+    }
+
+    /**
+     * Name: getProfile
+     * Purpose: Returns the extended HR file of the employee, creating an
+     * empty one the first time (for data saved by an older version).
+     *
+     * @return the profile (never null)
+     */
+    public EmployeeProfile getProfile() {
+        if (profile == null) {
+            profile = new EmployeeProfile();
+        }
+        return profile;
+    }
+
+    /**
+     * Name: hasProfileDetails
+     * Purpose: Tells whether extended HR details have been recorded.
+     *
+     * @return true if a profile exists with at least a hire date or CPR
+     */
+    public boolean hasProfileDetails() {
+        return profile != null && (profile.getHireDate() != null
+                || !profile.getCpr().isEmpty());
+    }
+
+    /**
+     * Name: getMonthlyBasic
+     * Purpose: Returns the monthly basic salary derived from the pay
+     * scale (annual amount / 12), rounded to the fils (3 decimals).
+     *
+     * @return monthly basic salary in BHD
+     */
+    public double getMonthlyBasic() {
+        return Math.round(getAnnualPay() / 12.0 * 1000.0) / 1000.0;
+    }
+
+    /**
+     * Name: getMonthlyGross
+     * Purpose: Returns the monthly basic salary plus all allowances.
+     *
+     * @return monthly gross pay in BHD
+     */
+    public double getMonthlyGross() {
+        return Math.round((getMonthlyBasic() + getProfile().getTotalAllowances())
+                * 1000.0) / 1000.0;
+    }
+
+    /**
+     * Name: getStatutoryWageBase
+     * Purpose: Returns the wage used for end-of-service, leave
+     * encashment and notice compensation: last basic wage plus the
+     * social allowance, if any (Art. 47).
+     *
+     * @return monthly wage base in BHD
+     */
+    public double getStatutoryWageBase() {
+        return Math.round((getMonthlyBasic() + getProfile().getSocialAllowance())
+                * 1000.0) / 1000.0;
+    }
+
+    /**
+     * Name: getStatus
+     * Purpose: Returns the employment status.
+     *
+     * @return the status
+     */
+    public HrTypes.EmploymentStatus getStatus() {
+        return getProfile().getStatus();
     }
 
     /**

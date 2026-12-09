@@ -207,4 +207,145 @@ public abstract class PagePanel extends JPanel {
         header.add(text, BorderLayout.CENTER);
         return header;
     }
+
+    /**
+     * Name: card
+     * Purpose: Wraps content in a white card with a title.
+     *
+     * @param title card title (may be null)
+     * @param body the content
+     * @return the card
+     */
+    protected static CardPanel card(String title, javax.swing.JComponent body) {
+        CardPanel card = new CardPanel(new BorderLayout(0, 10));
+        card.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
+        if (title != null) {
+            card.add(UITheme.label(title, Font.BOLD, 16, UITheme.TEXT), BorderLayout.NORTH);
+        }
+        card.add(body, BorderLayout.CENTER);
+        return card;
+    }
+
+    /**
+     * Name: scrollable
+     * Purpose: Puts a tall page body in a vertical scroll pane.
+     *
+     * @param body the body
+     * @return the scroll pane
+     */
+    protected static javax.swing.JScrollPane scrollable(javax.swing.JComponent body) {
+        WidthTracker tracker = new WidthTracker();
+        tracker.add(body, BorderLayout.CENTER);
+        javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(tracker,
+                javax.swing.JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                javax.swing.JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        UITheme.styleScrollPane(scroll, UITheme.PAGE);
+        scroll.setBorder(null);
+        scroll.getVerticalScrollBar().setUnitIncrement(18);
+        return scroll;
+    }
+
+    /**
+     * Name: WidthTracker
+     * Purpose: Panel that always matches the width of the scroll pane, so
+     * wide rows (KPI cards, charts) shrink to fit instead of being cut
+     * off on the right.
+     */
+    private static final class WidthTracker extends JPanel implements javax.swing.Scrollable {
+        private static final long serialVersionUID = 1L;
+
+        WidthTracker() {
+            super(new BorderLayout());
+            setOpaque(false);
+        }
+
+        @Override
+        public java.awt.Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(java.awt.Rectangle r, int orientation, int direction) {
+            return 18;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(java.awt.Rectangle r, int orientation, int direction) {
+            return Math.max(18, r.height - 40);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return getParent() != null && getParent().getHeight() > getPreferredSize().height;
+        }
+    }
+
+    /**
+     * Name: run
+     * Purpose: Runs a business action, saves and refreshes on success, and
+     * shows the error message otherwise.
+     *
+     * @param title title for an error dialog
+     * @param action the action
+     * @return true if it succeeded
+     */
+    protected boolean run(String title, Runnable action) {
+        try {
+            action.run();
+            getNavigator().dataChanged();
+            return true;
+        } catch (RuntimeException exception) {
+            AppDialog.showError(this, title, exception.getMessage() == null
+                    ? exception.toString() : exception.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Name: can
+     * Purpose: Tells whether the signed-in user has a permission.
+     *
+     * @param permission the permission
+     * @return true if allowed
+     */
+    protected boolean can(UserAccount.Permission permission) {
+        return getSystem().can(permission);
+    }
+
+    /**
+     * Name: isSelfService
+     * Purpose: Tells whether the signed-in user is an employee using
+     * self-service.
+     *
+     * @return true for the EMPLOYEE role
+     */
+    protected boolean isSelfService() {
+        UserAccount u = getSystem().getCurrentUser();
+        return u != null && u.getRole() == HrTypes.Role.EMPLOYEE;
+    }
+
+    /**
+     * Name: setTitle
+     * Purpose: Changes the page title.
+     *
+     * @param title new title
+     */
+    protected void setTitle(String title) {
+        titleLabel.setText(title);
+    }
+
+    /**
+     * Name: clearActions
+     * Purpose: Removes the header buttons (for pages that change them by role).
+     */
+    protected void clearActions() {
+        actions.removeAll();
+        actions.revalidate();
+        actions.repaint();
+    }
 }

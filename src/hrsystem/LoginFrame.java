@@ -118,18 +118,30 @@ public class LoginFrame extends javax.swing.JFrame {
             showLoginError("Please enter your username and password.");
             return;
         }
-        String displayName = loginManager.authenticate(username, password);
-        if (displayName == null) {
-            showLoginError("Incorrect username or password. Please try again.");
+        if (system == null) {
+            system = dataManager.loadData();
+        }
+        UserAccount account;
+        try {
+            account = loginManager.authenticate(system, username, password);
+        } catch (SecurityException exception) {
+            dataManager.saveSystem(system);
+            showLoginError(exception.getMessage());
             passwordField.setText("");
             passwordField.requestFocusInWindow();
             return;
         }
         loginManager.setRememberedUsername(rememberCheckBox.isSelected() ? username : null);
-        if (system == null) {
-            system = dataManager.loadData();
+        if (account.isMustChangePassword() && !AccountDialogs.forcedChange(this, system, account)) {
+            system.audit("LOGOUT", "USER " + account.getUsername(), "Password change after reset was cancelled");
+            system.setCurrentUser(null);
+            dataManager.saveSystem(system);
+            passwordField.setText("");
+            showLoginError("You must choose a new password before you can continue.");
+            return;
         }
-        new DashboardFrame(dataManager, system, displayName).setVisible(true);
+        dataManager.saveSystem(system);
+        new DashboardFrame(dataManager, system, account.getDisplayName()).setVisible(true);
         dispose();
     }
 
@@ -179,7 +191,6 @@ public class LoginFrame extends javax.swing.JFrame {
     @SuppressWarnings("unchecked")
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
-        java.awt.GridBagConstraints gridBagConstraints;
 
         backgroundPanel = new javax.swing.JPanel();
         centerPanel = new javax.swing.JPanel();
@@ -340,7 +351,7 @@ public class LoginFrame extends javax.swing.JFrame {
     private javax.swing.JCheckBox rememberCheckBox;
     private javax.swing.JLabel subtitleLabel;
     private javax.swing.JLabel titleLabel;
-    private javax.swing.JLabel usernameLabel;
     private javax.swing.JTextField usernameField;
+    private javax.swing.JLabel usernameLabel;
     // End of variables declaration//GEN-END:variables
 }
