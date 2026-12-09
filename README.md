@@ -1,18 +1,11 @@
 # LumaCore HR System
 
-A Java Swing desktop app for managing the employees, departments and payroll of LumaCore Engineering. It was built in NetBeans.
+A Java Swing desktop app built for the IT7008 project. It manages employee records, leave, attendance, and payroll. Version 4 adds confidential complaints, letters and certificates, fleet tracking, and backup and recovery.
 
-## Features
-- Add, edit and delete employees and departments, with input validation
-- Automatic IDs (EMP-1001, DEP-101) that are never re-used
-- Assign employees to departments and set department heads
-- Department staff list and a `payroll.txt` report (fortnightly pay = annual ÷ 26)
-- Data saved between runs using serialization; `startup.txt` is loaded on the first run, and Clean Start reloads it
+## Run locally
 
-## Run
-1. Open the folder in Apache NetBeans (JDK 26; the code also compiles on Java 8).
-2. Run the project. The main class is `hrsystem.HrSystemApp`.
-3. Log in with the demo account: **Hussain Alaskari** / **3300**
+1. Open the project in Apache NetBeans with JDK 26 configured.
+2. Select **Run Project**. The entry point is `hrsystem.HrSystemApp`.
+3. Use the fresh demo login `Hussain Alaskari` / `3300`. Change the password before entering private data.
 
-## Author
-Hussain Alaskari
+Built by Hussain Alaskari.

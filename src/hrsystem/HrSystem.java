@@ -1,6 +1,9 @@
 package hrsystem;
 
+import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -40,6 +43,65 @@ public class HrSystem implements Serializable {
     /** ID for the next new department. IDs are never re-used. */
     private int nextDepartmentId;
 
+    // ---- Bahrain HR modules (version 3). Null in files saved by version 2;
+    // ---- created by ensureModules() so old data still loads unchanged.
+
+    /** Leave requests (all statuses). */
+    private ArrayList<LeaveRequest> leaveRequests;
+
+    /** Daily attendance records. */
+    private ArrayList<AttendanceRecord> attendance;
+
+    /** Monthly payroll runs. */
+    private ArrayList<PayrollRun> payrollRuns;
+
+    /** Disciplinary cases. */
+    private ArrayList<DisciplinaryCase> disciplinaryCases;
+
+    /** Offboarding (separation) cases. */
+    private ArrayList<OffboardingCase> offboardingCases;
+
+    /** Legal rules, company policies, schedule and holidays. */
+    private PolicySettings policy;
+
+    /** User accounts. */
+    private ArrayList<UserAccount> users;
+
+    /** Audit log of important actions. */
+    private ArrayList<AuditEntry> auditLog;
+
+    /** Next IDs for leave requests, cases and exits (never re-used). */
+    private int nextLeaveId;
+    private int nextCaseId;
+    private int nextExitId;
+
+    // ---- Version 4 modules (null in files saved by version 3) ----
+
+    /** Company details for the letterhead, numbering and security options. */
+    private CompanySettings company;
+
+    /** Confidential complaints and their investigations. */
+    private ArrayList<Complaint> complaints;
+
+    /** Issued letters and certificates (register). */
+    private ArrayList<IssuedLetter> letters;
+
+    /** Letter / certificate requests from employees. */
+    private ArrayList<IssuedLetter.Request> letterRequests;
+
+    /** Company cars, motorbikes and fuel cards. */
+    private ArrayList<FleetItem> fleetItems;
+
+    /** Who held each fleet item and when. */
+    private ArrayList<FleetItem.Assignment> fleetAssignments;
+
+    private int nextComplaintId;
+    private int nextFleetId;
+    private int nextRequestId;
+
+    /** User currently signed in (not saved). */
+    private transient UserAccount currentUser;
+
     /**
      * Name: HrSystem Constructor
      * Purpose: Creates an empty HR system and initialises the employee
@@ -50,6 +112,465 @@ public class HrSystem implements Serializable {
         this.departments = new ArrayList<>();
         this.nextEmployeeId = FIRST_EMPLOYEE_ID;
         this.nextDepartmentId = FIRST_DEPARTMENT_ID;
+        ensureModules();
+    }
+
+    /**
+     * Name: readObject
+     * Purpose: Restores a saved system. Data saved by version 2 has no HR
+     * module data, so the missing parts are created without changing any
+     * existing employee or department.
+     *
+     * @param in the stream being read
+     * @throws IOException if reading fails
+     * @throws ClassNotFoundException if a class is missing
+     */
+    private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
+        in.defaultReadObject();
+        ensureModules();
+    }
+
+    /**
+     * Name: ensureModules
+     * Purpose: Creates any missing module collections, settings and the
+     * default administrator account.
+     */
+    private void ensureModules() {
+        if (leaveRequests == null) {
+            leaveRequests = new ArrayList<>();
+        }
+        if (attendance == null) {
+            attendance = new ArrayList<>();
+        }
+        if (payrollRuns == null) {
+            payrollRuns = new ArrayList<>();
+        }
+        if (disciplinaryCases == null) {
+            disciplinaryCases = new ArrayList<>();
+        }
+        if (offboardingCases == null) {
+            offboardingCases = new ArrayList<>();
+        }
+        if (policy == null) {
+            policy = new PolicySettings();
+        } else {
+            policy.ensureComplete();
+        }
+        if (auditLog == null) {
+            auditLog = new ArrayList<>();
+        }
+        if (users == null) {
+            users = new ArrayList<>();
+        }
+        if (users.isEmpty()) {
+            // The original administrator account of the program.
+            users.add(new UserAccount("Hussain Alaskari", "Hussain Alaskari",
+                    HrTypes.Role.ADMIN, "3300", 0));
+        }
+        if (nextLeaveId <= 0) {
+            nextLeaveId = 1;
+        }
+        if (nextCaseId <= 0) {
+            nextCaseId = 1;
+        }
+        if (nextExitId <= 0) {
+            nextExitId = 1;
+        }
+        if (company == null) {
+            company = new CompanySettings();
+        }
+        if (complaints == null) {
+            complaints = new ArrayList<>();
+        }
+        if (letters == null) {
+            letters = new ArrayList<>();
+        }
+        if (letterRequests == null) {
+            letterRequests = new ArrayList<>();
+        }
+        if (fleetItems == null) {
+            fleetItems = new ArrayList<>();
+        }
+        if (fleetAssignments == null) {
+            fleetAssignments = new ArrayList<>();
+        }
+        nextComplaintId = Math.max(1, nextComplaintId);
+        nextFleetId = Math.max(1, nextFleetId);
+        nextRequestId = Math.max(1, nextRequestId);
+    }
+
+    // ------------------------------------------------------------------
+    // Users, audit and module data
+    // ------------------------------------------------------------------
+
+    /**
+     * Name: getPolicy
+     * Purpose: Returns the legal rules and HR policy settings.
+     *
+     * @return the settings
+     */
+    public PolicySettings getPolicy() {
+        return policy;
+    }
+
+    /**
+     * Name: getCurrentUser
+     * Purpose: Returns the signed-in user, or null.
+     *
+     * @return the user
+     */
+    public UserAccount getCurrentUser() {
+        return currentUser;
+    }
+
+    /**
+     * Name: getCurrentUserName
+     * Purpose: Returns the display name of the signed-in user.
+     *
+     * @return the name, or "system"
+     */
+    public String getCurrentUserName() {
+        return currentUser == null ? "system" : currentUser.getDisplayName();
+    }
+
+    /**
+     * Name: setCurrentUser
+     * Purpose: Records who is signed in (used for the audit log).
+     *
+     * @param user the user, or null when signing out
+     */
+    public void setCurrentUser(UserAccount user) {
+        this.currentUser = user;
+    }
+
+    /**
+     * Name: can
+     * Purpose: Tells whether the signed-in user has a permission. When
+     * nobody is signed in (tests, start-up) everything is allowed.
+     *
+     * @param permission the permission
+     * @return true if allowed
+     */
+    public boolean can(UserAccount.Permission permission) {
+        return currentUser == null || currentUser.can(permission);
+    }
+
+    /**
+     * Name: require
+     * Purpose: Throws if the signed-in user lacks a permission.
+     *
+     * @param permission the permission
+     * @throws SecurityException if not allowed
+     */
+    public void require(UserAccount.Permission permission) {
+        if (!can(permission)) {
+            audit("DENIED", "-", "Attempted action requiring " + permission);
+            throw new SecurityException("You do not have permission to perform this action.");
+        }
+    }
+
+    /**
+     * Name: getUsers
+     * Purpose: Returns all user accounts.
+     *
+     * @return read-only list
+     */
+    public List<UserAccount> getUsers() {
+        return Collections.unmodifiableList(users);
+    }
+
+    /**
+     * Name: findUser
+     * Purpose: Finds a user by username (case-insensitive).
+     *
+     * @param username the username
+     * @return the user or null
+     */
+    public UserAccount findUser(String username) {
+        if (username == null) {
+            return null;
+        }
+        for (UserAccount u : users) {
+            if (u.getUsername().equalsIgnoreCase(username.trim())) {
+                return u;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Name: addUser
+     * Purpose: Adds a user account.
+     *
+     * @param user the user
+     * @throws NullPointerException if user is null
+     * @throws IllegalArgumentException if the username is taken
+     */
+    public void addUser(UserAccount user) {
+        if (user == null) {
+            throw new NullPointerException("User cannot be null.");
+        }
+        if (findUser(user.getUsername()) != null) {
+            throw new IllegalArgumentException("The username \"" + user.getUsername()
+                    + "\" is already taken.");
+        }
+        users.add(user);
+        audit("CREATE", "USER " + user.getUsername(), "Role: " + user.getRole().getLabel());
+    }
+
+    /**
+     * Name: removeUser
+     * Purpose: Removes a user account. The last administrator cannot be
+     * removed, and users cannot remove themselves.
+     *
+     * @param user the user
+     * @throws IllegalStateException if the removal is not allowed
+     */
+    public void removeUser(UserAccount user) {
+        if (user == currentUser) {
+            throw new IllegalStateException("You cannot delete your own account.");
+        }
+        if (user.getRole() == HrTypes.Role.ADMIN && countAdmins() <= 1) {
+            throw new IllegalStateException("The last administrator account cannot be deleted.");
+        }
+        users.remove(user);
+        audit("DELETE", "USER " + user.getUsername(), "User account deleted");
+    }
+
+    /**
+     * Name: countAdmins
+     * Purpose: Counts active administrator accounts.
+     *
+     * @return number of administrators
+     */
+    public int countAdmins() {
+        int count = 0;
+        for (UserAccount u : users) {
+            if (u.getRole() == HrTypes.Role.ADMIN && u.isActive()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Name: audit
+     * Purpose: Adds an entry to the audit log.
+     *
+     * @param action action, e.g. "UPDATE"
+     * @param record record affected
+     * @param details description
+     */
+    public void audit(String action, String record, String details) {
+        auditLog.add(new AuditEntry(getCurrentUserName(), action, record, details));
+    }
+
+    /**
+     * Name: getAuditLog
+     * Purpose: Returns the audit log, newest first.
+     *
+     * @return read-only list
+     */
+    public List<AuditEntry> getAuditLog() {
+        ArrayList<AuditEntry> copy = new ArrayList<>(auditLog);
+        Collections.reverse(copy);
+        return Collections.unmodifiableList(copy);
+    }
+
+    /**
+     * Name: timeline
+     * Purpose: Adds an event to an employee's timeline.
+     *
+     * @param employee the employee
+     * @param category category
+     * @param description description
+     */
+    public void timeline(Employee employee, String category, String description) {
+        if (employee != null) {
+            employee.getProfile().addEvent(new HrRecords.TimelineEvent(HrDates.now(),
+                    category, description, getCurrentUserName()));
+        }
+    }
+
+    /** @return read-only leave requests */
+    public List<LeaveRequest> getLeaveRequests() {
+        return Collections.unmodifiableList(leaveRequests);
+    }
+
+    /** @return read-only attendance records */
+    public List<AttendanceRecord> getAttendance() {
+        return Collections.unmodifiableList(attendance);
+    }
+
+    /** @return read-only payroll runs */
+    public List<PayrollRun> getPayrollRuns() {
+        return Collections.unmodifiableList(payrollRuns);
+    }
+
+    /** @return read-only disciplinary cases */
+    public List<DisciplinaryCase> getDisciplinaryCases() {
+        return Collections.unmodifiableList(disciplinaryCases);
+    }
+
+    /** @return read-only offboarding cases */
+    public List<OffboardingCase> getOffboardingCases() {
+        return Collections.unmodifiableList(offboardingCases);
+    }
+
+    /** @return company details, numbering and security options */
+    public CompanySettings getCompany() {
+        return company;
+    }
+
+    /** @return read-only complaints (use ComplaintManager to filter by access) */
+    List<Complaint> getComplaintsUnfiltered() {
+        return Collections.unmodifiableList(complaints);
+    }
+
+    /** @return read-only letter register */
+    public List<IssuedLetter> getLetters() {
+        return Collections.unmodifiableList(letters);
+    }
+
+    /** @return read-only letter requests */
+    public List<IssuedLetter.Request> getLetterRequests() {
+        return Collections.unmodifiableList(letterRequests);
+    }
+
+    /** @return read-only fleet items */
+    public List<FleetItem> getFleetItems() {
+        return Collections.unmodifiableList(fleetItems);
+    }
+
+    /** @return read-only fleet hand-over history */
+    public List<FleetItem.Assignment> getFleetAssignments() {
+        return Collections.unmodifiableList(fleetAssignments);
+    }
+
+    /**
+     * Name: findUserForEmployee
+     * Purpose: Finds the active account linked to an employee.
+     *
+     * @param employeeId the employee
+     * @return the account or null
+     */
+    public UserAccount findUserForEmployee(int employeeId) {
+        for (UserAccount u : users) {
+            if (employeeId > 0 && u.getEmployeeId() == employeeId && u.isActive()) {
+                return u;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Name: isInScope
+     * Purpose: Record-level access check. A Department Manager may act
+     * only on employees of the department of the employee their account
+     * is linked to; every other staff role sees the whole company.
+     *
+     * @param employeeId the employee being acted on
+     * @return true if the signed-in user may act on that employee
+     */
+    public boolean isInScope(int employeeId) {
+        if (currentUser == null || currentUser.getRole() != HrTypes.Role.DEPARTMENT_MANAGER) {
+            return true;
+        }
+        Employee own = findEmployee(currentUser.getEmployeeId());
+        Employee target = findEmployee(employeeId);
+        Department mine = own == null ? null : getDepartmentOf(own);
+        return mine != null && target != null && mine == getDepartmentOf(target);
+    }
+
+    /**
+     * Name: requireScope
+     * Purpose: Throws when the employee is outside the user's scope.
+     *
+     * @param employeeId the employee
+     */
+    public void requireScope(int employeeId) {
+        if (!isInScope(employeeId)) {
+            audit("DENIED", "EMP " + employeeId, "Outside the user's department scope");
+            throw new SecurityException("This employee is outside the department you manage.");
+        }
+    }
+
+    // Package-private mutable access for the module managers.
+
+    ArrayList<Complaint> complaintList() {
+        return complaints;
+    }
+
+    ArrayList<IssuedLetter> letterList() {
+        return letters;
+    }
+
+    ArrayList<IssuedLetter.Request> requestList() {
+        return letterRequests;
+    }
+
+    ArrayList<FleetItem> fleetList() {
+        return fleetItems;
+    }
+
+    ArrayList<FleetItem.Assignment> fleetAssignmentList() {
+        return fleetAssignments;
+    }
+
+    int takeComplaintId() {
+        return nextComplaintId++;
+    }
+
+    int takeFleetId() {
+        return nextFleetId++;
+    }
+
+    int takeRequestId() {
+        return nextRequestId++;
+    }
+
+    ArrayList<LeaveRequest> leaveList() {
+        return leaveRequests;
+    }
+
+    ArrayList<AttendanceRecord> attendanceList() {
+        return attendance;
+    }
+
+    ArrayList<PayrollRun> payrollList() {
+        return payrollRuns;
+    }
+
+    ArrayList<DisciplinaryCase> caseList() {
+        return disciplinaryCases;
+    }
+
+    ArrayList<OffboardingCase> exitList() {
+        return offboardingCases;
+    }
+
+    int takeLeaveId() {
+        return nextLeaveId++;
+    }
+
+    int takeCaseId() {
+        return nextCaseId++;
+    }
+
+    int takeExitId() {
+        return nextExitId++;
+    }
+
+    /**
+     * Name: findEmployeeOrThrow
+     * Purpose: Finds an employee or throws (for the module managers).
+     *
+     * @param employeeId employee ID
+     * @return the employee
+     * @throws IllegalArgumentException if not found
+     */
+    Employee findEmployeeOrThrow(int employeeId) {
+        return requireEmployee(employeeId);
     }
 
     // ------------------------------------------------------------------
@@ -266,11 +787,14 @@ public class HrSystem implements Serializable {
      */
     public Employee addEmployee(String firstName, String lastName,
             char gender, String address, int payLevel) {
+        require(UserAccount.Permission.EDIT_EMPLOYEES);
 
         Employee employee = new Employee(nextEmployeeId, firstName,
                 lastName, gender, address, payLevel);
         employees.add(employee);
         nextEmployeeId++;
+        audit("CREATE", employee.getFormattedId(), "Employee " + employee.getFullName() + " added");
+        timeline(employee, "Employment", "Employee record created");
         return employee;
     }
 
@@ -291,11 +815,13 @@ public class HrSystem implements Serializable {
      */
     public Employee addEmployee(String firstName, String lastName,
             char gender, String address, int payLevel, int departmentId) {
+        require(UserAccount.Permission.EDIT_EMPLOYEES);
 
         Department department = requireDepartment(departmentId);
         Employee employee = addEmployee(firstName, lastName, gender,
                 address, payLevel);
         department.addEmployee(employee);
+        timeline(employee, "Employment", "Joined " + department.getName());
         return employee;
     }
 
@@ -317,6 +843,7 @@ public class HrSystem implements Serializable {
      */
     public Employee updateEmployee(int employeeId, String firstName,
             String lastName, char gender, String address, int payLevel) {
+        require(UserAccount.Permission.EDIT_EMPLOYEES);
 
         Employee employee = requireEmployee(employeeId);
 
@@ -324,11 +851,21 @@ public class HrSystem implements Serializable {
         Employee checked = new Employee(employeeId, firstName, lastName,
                 gender, address, payLevel);
 
+        int oldLevel = employee.getPayLevel();
+        double oldGross = employee.getMonthlyGross();
         employee.setFirstName(checked.getFirstName());
         employee.setLastName(checked.getLastName());
         employee.setGender(checked.getGender());
         employee.setAddress(checked.getAddress());
         employee.setPayLevel(checked.getPayLevel());
+        if (oldLevel != employee.getPayLevel()) {
+            employee.getProfile().addSalaryChange(new HrRecords.SalaryChange(HrDates.today(),
+                    oldGross, employee.getMonthlyGross(), "Pay level changed from " + oldLevel
+                    + " to " + employee.getPayLevel(), getCurrentUserName()));
+            timeline(employee, employee.getPayLevel() > oldLevel ? "Promotion" : "Salary",
+                    "Pay level changed from " + oldLevel + " to " + employee.getPayLevel());
+        }
+        audit("UPDATE", employee.getFormattedId(), "Employee details updated");
         return employee;
     }
 
@@ -343,6 +880,7 @@ public class HrSystem implements Serializable {
      * @throws IllegalArgumentException if the employee does not exist
      */
     public Employee deleteEmployee(int employeeId) {
+        require(UserAccount.Permission.EDIT_EMPLOYEES);
         Employee employee = requireEmployee(employeeId);
         Department department = getDepartmentOf(employee);
         if (department != null) {
@@ -352,7 +890,43 @@ public class HrSystem implements Serializable {
             department.removeEmployee(employee);
         }
         employees.remove(employee);
+        purgeRecordsOf(employee.getEmployeeId());
+        audit("DELETE", employee.getFormattedId(), "Employee " + employee.getFullName()
+                + " deleted with all related HR records");
         return employee;
+    }
+
+    /**
+     * Name: purgeRecordsOf
+     * Purpose: Removes the HR module records of a deleted employee and
+     * deactivates any linked self-service account.
+     *
+     * @param employeeId the employee ID
+     */
+    private void purgeRecordsOf(int employeeId) {
+        leaveRequests.removeIf(r -> r.getEmployeeId() == employeeId);
+        attendance.removeIf(r -> r.getEmployeeId() == employeeId);
+        disciplinaryCases.removeIf(c -> c.getEmployeeId() == employeeId);
+        offboardingCases.removeIf(c -> c.getEmployeeId() == employeeId);
+        for (UserAccount u : users) {
+            if (u.getEmployeeId() == employeeId && u.getRole() == HrTypes.Role.EMPLOYEE) {
+                u.update(u.getDisplayName(), u.getRole(), u.getEmployeeId(), false);
+            }
+        }
+    }
+
+    /**
+     * Name: getRetentionEnd
+     * Purpose: Returns the earliest date a separated employee's file may
+     * be deleted (Art. 68: kept at least two years after separation).
+     *
+     * @param employee the employee
+     * @return the date, or null if still employed / unknown
+     */
+    public LocalDate getRetentionEnd(Employee employee) {
+        LocalDate separated = employee.getProfile().getSeparationDate();
+        return separated == null ? null : separated.plusYears(
+                policy.intValue(PolicySettings.FILE_RETENTION_YEARS));
     }
 
     // ------------------------------------------------------------------
@@ -371,9 +945,11 @@ public class HrSystem implements Serializable {
      * @throws IllegalArgumentException if the name or location is invalid
      */
     public Department addDepartment(String name, String location) {
+        require(UserAccount.Permission.EDIT_EMPLOYEES);
         Department department = new Department(nextDepartmentId, name, location);
         departments.add(department);
         nextDepartmentId++;
+        audit("CREATE", department.getFormattedId(), "Department " + department.getName() + " added");
         return department;
     }
 
@@ -391,11 +967,13 @@ public class HrSystem implements Serializable {
      */
     public Department updateDepartment(int departmentId, String name,
             String location) {
+        require(UserAccount.Permission.EDIT_EMPLOYEES);
 
         Department department = requireDepartment(departmentId);
         Department checked = new Department(departmentId, name, location);
         department.setName(checked.getName());
         department.setLocation(checked.getLocation());
+        audit("UPDATE", department.getFormattedId(), "Department details updated");
         return department;
     }
 
@@ -409,6 +987,7 @@ public class HrSystem implements Serializable {
      * @throws IllegalStateException if the department still has employees
      */
     public Department deleteDepartment(int departmentId) {
+        require(UserAccount.Permission.EDIT_EMPLOYEES);
         Department department = requireDepartment(departmentId);
         if (department.getEmployeeCount() > 0) {
             throw new IllegalStateException(department.getName()
@@ -417,6 +996,7 @@ public class HrSystem implements Serializable {
                     + "deleting the department.");
         }
         departments.remove(department);
+        audit("DELETE", department.getFormattedId(), "Department " + department.getName() + " deleted");
         return department;
     }
 
@@ -435,6 +1015,7 @@ public class HrSystem implements Serializable {
      * their current department
      */
     public void assignEmployeeToDepartment(int employeeId, int departmentId) {
+        require(UserAccount.Permission.EDIT_EMPLOYEES);
         Employee employee = requireEmployee(employeeId);
         Department newDepartment = requireDepartment(departmentId);
         Department oldDepartment = getDepartmentOf(employee);
@@ -452,6 +1033,9 @@ public class HrSystem implements Serializable {
             oldDepartment.removeEmployee(employee);
         }
         newDepartment.addEmployee(employee);
+        timeline(employee, "Transfer", (oldDepartment == null ? "Assigned to "
+                : "Transferred from " + oldDepartment.getName() + " to ") + newDepartment.getName());
+        audit("UPDATE", employee.getFormattedId(), "Assigned to " + newDepartment.getName());
     }
 
     /**
@@ -465,9 +1049,12 @@ public class HrSystem implements Serializable {
      * does not exist, or the employee is not in the department
      */
     public void assignDepartmentHead(int employeeId, int departmentId) {
+        require(UserAccount.Permission.EDIT_EMPLOYEES);
         Employee employee = requireEmployee(employeeId);
         Department department = requireDepartment(departmentId);
         department.setHead(employee);
+        timeline(employee, "Promotion", "Appointed head of " + department.getName());
+        audit("UPDATE", department.getFormattedId(), "Head set to " + employee.getFullName());
     }
 
     /**
@@ -479,7 +1066,14 @@ public class HrSystem implements Serializable {
      * @throws IllegalArgumentException if the department does not exist
      */
     public void removeDepartmentHead(int departmentId) {
-        requireDepartment(departmentId).removeHead();
+        require(UserAccount.Permission.EDIT_EMPLOYEES);
+        Department department = requireDepartment(departmentId);
+        Employee old = department.getHead();
+        department.removeHead();
+        if (old != null) {
+            timeline(old, "Employment", "No longer head of " + department.getName());
+            audit("UPDATE", department.getFormattedId(), "Head " + old.getFullName() + " removed");
+        }
     }
 
     // ------------------------------------------------------------------

@@ -3,3 +3,15 @@ dist/
 nbproject/private/
 *.class
 .DS_Store
+backups/
+documents/
+attachments/
+hrsystem.lock
+hrsystem.ser.tmp
+.hrsystem.ser.tmp
+hrsystem.ser.damaged-*
+assets/
+
+# Local data and generated payroll
+/hrsystem.ser
+/payroll.txt

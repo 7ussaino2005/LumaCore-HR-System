@@ -33,6 +33,16 @@ public class Department implements Serializable {
     /** Head of the department, or null when there is no head. */
     private Employee head;
 
+    /** Colour used for the department everywhere (#RRGGBB), or null. */
+    private String colorHex;
+
+    /** Distinct, accessible colours assigned to new departments. */
+    private static final String[] PALETTE = {
+        "#2563EB", "#16A34A", "#DB2777", "#EA580C", "#7C3AED",
+        "#0891B2", "#CA8A04", "#DC2626", "#4F46E5", "#059669",
+        "#C026D3", "#0D9488", "#9333EA", "#65A30D", "#E11D48", "#0284C7"
+    };
+
     /**
      * Name: Department Constructor
      * Purpose: Creates a new department with an empty employee list
@@ -291,6 +301,49 @@ public class Department implements Serializable {
      */
     public void removeHead() {
         this.head = null;
+    }
+
+    /**
+     * Name: getColorHex
+     * Purpose: Returns the department colour. A suitable colour is
+     * assigned automatically from a palette (based on the ID) the first
+     * time it is needed, and can be customised.
+     *
+     * @return colour as #RRGGBB
+     */
+    public String getColorHex() {
+        if (colorHex == null) {
+            colorHex = PALETTE[(departmentId - 1) % PALETTE.length];
+        }
+        return colorHex;
+    }
+
+    /**
+     * Name: setColorHex
+     * Purpose: Customises the department colour.
+     *
+     * @param hex colour as #RRGGBB
+     * @throws NullPointerException if hex is null
+     * @throws IllegalArgumentException if hex is not a valid colour
+     */
+    public void setColorHex(String hex) {
+        if (hex == null) {
+            throw new NullPointerException("Colour cannot be null.");
+        }
+        if (!hex.matches("#[0-9A-Fa-f]{6}")) {
+            throw new IllegalArgumentException("Enter a colour as #RRGGBB.");
+        }
+        this.colorHex = hex.toUpperCase();
+    }
+
+    /**
+     * Name: getPalette
+     * Purpose: Returns the colours offered when customising a department.
+     *
+     * @return copy of the palette
+     */
+    public static String[] getPalette() {
+        return PALETTE.clone();
     }
 
     /**

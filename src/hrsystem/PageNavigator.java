@@ -62,4 +62,25 @@ public interface PageNavigator {
      * something has been added, edited or deleted.
      */
     void dataChanged();
+
+    /**
+     * Name: navigate
+     * Purpose: Opens a module page by its key (see AlertCenter.PAGE_*).
+     *
+     * @param pageKey the page key
+     */
+    default void navigate(String pageKey) {
+        showEmployeeList();
+    }
+
+    /**
+     * Name: showEmployeeProfile
+     * Purpose: Opens an employee's profile on a given tab.
+     *
+     * @param employee the employee
+     * @param tab tab title, or null for the first tab
+     */
+    default void showEmployeeProfile(Employee employee, String tab) {
+        showEmployeeDetails(employee);
+    }
 }

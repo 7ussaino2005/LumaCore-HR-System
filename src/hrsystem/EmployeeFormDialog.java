@@ -4,6 +4,7 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Window;
+import java.time.LocalDate;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
@@ -54,6 +55,15 @@ public class EmployeeFormDialog extends ModalDialog {
     private final JLabel addressError = UITheme.errorLabel();
     private final JLabel departmentError = UITheme.errorLabel();
     private final JLabel payLevelError = UITheme.errorLabel();
+    private final JComboBox<String> nationalityCombo = new JComboBox<>();
+    private final DatePicker birthPicker = new DatePicker(null);
+    private final DatePicker joinPicker = new DatePicker(null);
+    private final JLabel nationalityError = UITheme.errorLabel();
+    private final JLabel birthError = UITheme.errorLabel();
+    private final JLabel joinError = UITheme.errorLabel();
+
+    /** Minimum age to be employed (company policy; the Labour Law minimum is 15). */
+    public static final int MINIMUM_AGE = 18;
 
     /**
      * Name: EmployeeFormDialog Constructor
@@ -129,6 +139,33 @@ public class EmployeeFormDialog extends ModalDialog {
         addRow(genderPanel, row++, 8);
         addRow(genderError, row++, 6);
 
+        // Nationality (required) - grouped as Bahraini / GCC / Expatriate
+        addRow(fieldLabel("Nationality"), row++, 18);
+        nationalityCombo.addItem(null);
+        for (String n : Nationalities.all()) {
+            nationalityCombo.addItem(n);
+        }
+        UITheme.styleComboBox(nationalityCombo, "Select nationality");
+        nationalityCombo.setMaximumRowCount(14);
+        nationalityCombo.setPreferredSize(new Dimension(100, 44));
+        nationalityCombo.setToolTipText("Type the first letter to jump to a nationality");
+        addRow(nationalityCombo, row++, 8);
+        addRow(nationalityError, row++, 6);
+
+        // Date of birth and join date (calendar pickers)
+        LocalDate today = HrDates.today();
+        birthPicker.setRange(today.minusYears(80), today.minusYears(MINIMUM_AGE));
+        joinPicker.setRange(today.minusYears(50), today.plusYears(1));
+        if (employee == null) {
+            joinPicker.setDate(today);
+        }
+        addCell(fieldLabel("Date of Birth"), 0, row, 1, 18);
+        addCell(fieldLabel("Join Date"), 1, row++, 1, 18);
+        addCell(birthPicker, 0, row, 1, 8);
+        addCell(joinPicker, 1, row++, 1, 8);
+        addCell(birthError, 0, row, 1, 6);
+        addCell(joinError, 1, row++, 1, 6);
+
         // Address
         addRow(fieldLabel("Address"), row++, 18);
         UITheme.styleTextArea(addressArea, "Enter full address");
@@ -187,6 +224,14 @@ public class EmployeeFormDialog extends ModalDialog {
         addressArea.setText(source.getAddress());
         departmentCombo.setSelectedItem(system.getDepartmentOf(source));
         payLevelCombo.setSelectedItem(source.getPayLevel());
+        EmployeeProfile p = source.getProfile();
+        String nat = Nationalities.normalise(p.getCountryOfNationality());
+        if (nat.isEmpty() && p.getNationality() == HrTypes.Nationality.BAHRAINI) {
+            nat = Nationalities.BAHRAINI;
+        }
+        nationalityCombo.setSelectedItem(nat.isEmpty() ? null : nat);
+        birthPicker.setDate(p.getDateOfBirth());
+        joinPicker.setDate(p.getHireDate());
     }
 
     /**
@@ -215,7 +260,86 @@ public class EmployeeFormDialog extends ModalDialog {
         ok &= check(departmentCombo, departmentError, dept);
         ok &= check(payLevelCombo, payLevelError, payLevelCombo.getSelectedItem() == null
                 ? "Valid pay level is required" : null);
+        ok &= check(nationalityCombo, nationalityError, nationalityCombo.getSelectedItem() == null
+                ? "Nationality is required" : null);
+        ok &= check(birthPicker.getField(), birthError, checkBirth());
+        ok &= check(joinPicker.getField(), joinError, checkJoin());
         return ok;
+    }
+
+    /**
+     * Name: checkBirth
+     * Purpose: Validates the date of birth: required, not in the future,
+     * and the employee must be at least MINIMUM_AGE years old.
+     *
+     * @return the error message, or null if valid
+     */
+    private String checkBirth() {
+        LocalDate dob;
+        try {
+            dob = birthPicker.getDate();
+        } catch (IllegalArgumentException e) {
+            return "Enter the date as dd/mm/yyyy";
+        }
+        if (dob == null) {
+            return "Date of birth is required";
+        }
+        if (dob.isAfter(HrDates.today())) {
+            return "Date of birth cannot be in the future";
+        }
+        if (HrDates.age(dob, HrDates.today()) < MINIMUM_AGE) {
+            return "Employee must be at least " + MINIMUM_AGE + " years old";
+        }
+        if (HrDates.age(dob, HrDates.today()) > 80) {
+            return "Check the date of birth";
+        }
+        return null;
+    }
+
+    /**
+     * Name: checkJoin
+     * Purpose: Validates the optional join date: not more than a year
+     * ahead and not before the employee's 18th birthday.
+     *
+     * @return the error message, or null if valid
+     */
+    private String checkJoin() {
+        LocalDate join;
+        try {
+            join = joinPicker.getDate();
+        } catch (IllegalArgumentException e) {
+            return "Enter the date as dd/mm/yyyy";
+        }
+        if (join == null) {
+            return null;
+        }
+        if (join.isAfter(HrDates.today().plusYears(1))) {
+            return "Join date is too far in the future";
+        }
+        try {
+            LocalDate dob = birthPicker.getDate();
+            if (dob != null && join.isBefore(dob.plusYears(MINIMUM_AGE))) {
+                return "Join date is before the employee turned " + MINIMUM_AGE;
+            }
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        return null;
+    }
+
+    /**
+     * Name: saveProfile
+     * Purpose: Stores the nationality, date of birth and join date in
+     * the employee's HR profile (saved in the data file).
+     *
+     * @param saved the employee that was added or updated
+     */
+    private void saveProfile(Employee saved) {
+        EmployeeProfile p = saved.getProfile();
+        String nat = (String) nationalityCombo.getSelectedItem();
+        p.setPersonal(p.getCpr(), birthPicker.getDate(), Nationalities.groupOf(nat), nat,
+                p.getMuslimProvisions());
+        p.setEmployment(p.getJobTitle(), joinPicker.getDate());
     }
 
     /**
@@ -256,6 +380,7 @@ public class EmployeeFormDialog extends ModalDialog {
             if (employee == null) {
                 result = system.addEmployee(first, last, gender, address, level,
                         department.getDepartmentId());
+                saveProfile(result);
                 showSuccess("Employee added successfully!");
                 return;
             }
@@ -268,6 +393,7 @@ public class EmployeeFormDialog extends ModalDialog {
             }
             result = system.updateEmployee(employee.getEmployeeId(), first, last,
                     gender, address, level);
+            saveProfile(result);
             if (moving) {
                 system.assignEmployeeToDepartment(employee.getEmployeeId(),
                         department.getDepartmentId());
