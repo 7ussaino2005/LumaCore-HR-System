@@ -1,6 +1,6 @@
 # LumaCore HR System
 
-A Java Swing desktop app built for the IT7008 project. It manages employee records, leave, attendance, and payroll. Version 4 adds confidential complaints, letters and certificates, fleet tracking, and backup and recovery.
+A Java Swing desktop app Project. It manages employee records, leave, attendance, and payroll. Version 4 adds confidential complaints, letters and certificates, fleet tracking, and backup and recovery.
 
 ## Run locally
 
