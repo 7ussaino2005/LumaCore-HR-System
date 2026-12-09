@@ -14,13 +14,15 @@ A Java Swing desktop app Project. It manages employee records, leave, attendance
 |---|---|
 | ![Dashboard](docs/screenshots/figure-33-dashboard-after-the-fixes-company-data.png) | ![Complaints](docs/screenshots/figure-39-complaints-and-investigations-page.png) |
 | **Backup & Recovery** | **Users & Roles** |
-| ![Backup](docs/screenshots/figure-40-backup-and-recovery-page.png) | ![Users](docs/screenshots/figure-41-users-and-roles-with-the-new-permissions-and-roles-buttons.png) |
+| ![Backup](docs/screenshots/figure-43-backup-and-recovery-page.png) | ![Users](docs/screenshots/figure-44-users-and-roles-with-the-new-permissions-and-roles-buttons.png) |
+| **Letters & Certificates** | **Fleet & Fuel Cards** |
+| ![Letters](docs/screenshots/figure-40-letters-and-certificates-page-sample-data.png) | ![Fleet](docs/screenshots/figure-42-fleet-and-fuel-cards-page-sample-data.png) |
 
 All screenshots from the report are in [docs/screenshots](docs/screenshots).
 
 ## Report
 
-The full project report, including the version 4 changes (sections 4.9 – 4.15), is available as [Word](docs/LumaCore_HR_System_Report.docx) and [PDF](docs/LumaCore_HR_System_Report.pdf).
+The full project report, including the version 4 changes (sections 4.9 – 4.16), is available as [Word](docs/LumaCore_HR_System_Report.docx) and [PDF](docs/LumaCore_HR_System_Report.pdf).
 
 ## Self-test
 
