@@ -1,25 +1,32 @@
 # LumaCore HR System
 
-A Java Swing HR system for LumaCore Engineering, a sample company in Bahrain. I built it in Apache NetBeans for the IT7008 project.
+## Overview
+LumaCore HR System is a desktop application for human resources management, developed in Java Swing. It is designed for LumaCore Engineering, a fictional company in the Kingdom of Bahrain, and takes the Bahrain Labour Law (Law No. 36 of 2012) into account.
 
-![Employee dashboard](docs/screenshots/dash_employee.png)
+## Main Features
+- Management of employees, departments, contracts and documents
+- Leave, attendance and payroll administration
+- Confidential complaints and official letters
+- Role-based access control with nine user roles
+- Personal profiles, company news and a shared calendar
+- Data backup, recovery and an audit log
 
-## Features
-- Employees, departments and documents
-- Leave, attendance and payroll
-- Complaints, letters and company cars
-- Nine user roles, each with its own dashboard
-- Profiles, news, calendar and dark mode
-- Backups and an audit log
+## Requirements
+- JDK 26
+- Apache NetBeans
 
-## Run
-1. Open the project in Apache NetBeans with JDK 26.
-2. Select **Run Project**.
-3. Sign in with the demo login `Hussain Alaskari` / `3300`, then change the password.
+## Installation
+1. Clone or download this repository.
+2. Open the project in Apache NetBeans.
+3. Select **Run Project**.
+4. Sign in with the demonstration account: username `Hussain Alaskari`, password `3300`.
 
-## More
-- [Full report](docs/LumaCore_HR_System_Report.pdf)
-- [Screenshots](docs/screenshots)
-- Photo credits: [backgrounds](src/hrsystem/photos/credits.txt) and [profile pictures](src/hrsystem/avatars/credits.txt)
+The password should be changed after the first sign-in.
 
-Built by Hussain Alaskari.
+## Documentation
+- [Project report](docs/LumaCore_HR_System_Report.pdf)
+- [Background photo credits](src/hrsystem/photos/credits.txt)
+- [Profile picture credits](src/hrsystem/avatars/credits.txt)
+
+## Author
+Hussain Alaskari
