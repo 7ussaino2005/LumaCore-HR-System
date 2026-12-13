@@ -167,7 +167,7 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
         employeesButton.setToolTipText("View, search, add, edit and delete employees");
         departmentsButton.setToolTipText("View, add, edit and delete departments");
         staffButton.setToolTipText("List the employees of a department");
-        payrollButton.setToolTipText("Produce the fortnightly payroll report (payroll.txt)");
+        payrollButton.setToolTipText("Produce the monthly payroll report (payroll.txt)");
         cleanStartButton.setToolTipText("Replace all data with the contents of startup.txt");
         logoutButton.setToolTipText("Save and return to the login screen");
         exitButton.setToolTipText("Save all data and close the program");
@@ -277,7 +277,7 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
     private void buildSidebar() {
         boolean self = isEmployeeRole();
         employeesButton.setText("Employee Records");
-        payrollButton.setText("Fortnightly Report");
+        payrollButton.setText("Payroll Report");
         navButtons.put("employees", employeesButton);
         navButtons.put("departments", departmentsButton);
         navButtons.put("staff", staffButton);

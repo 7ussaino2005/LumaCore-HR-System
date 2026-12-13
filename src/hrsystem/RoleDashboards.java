@@ -161,7 +161,7 @@ final class RoleDashboards {
     void payrollOfficer() {
         page.setTitle("Payroll");
         action("Open Payroll", SidebarIcon.PAYROLL, true, "payroll");
-        action("Fortnightly Report", SidebarIcon.FILE, false, "payrollReport");
+        action("Payroll Report", SidebarIcon.FILE, false, "payrollReport");
         PayrollManager pm = new PayrollManager(system);
         YearMonth month = YearMonth.from(HrDates.today());
         PayrollRun run = pm.findRun(month);
@@ -192,8 +192,8 @@ final class RoleDashboards {
                         "payroll"),
                 card("Employees on Payroll", SidebarIcon.EMPLOYEES, SLATE, stats.getHeadcount(),
                         system.getDepartments().size() + " departments", null, "employees"),
-                card("Fortnightly Total", SidebarIcon.FILE, TEAL, "BD " + String.format("%,.0f",
-                        system.getCompanyFortnightlyTotal()), "from the pay scale", null, "payrollReport"),
+                card("Monthly Basic Pay", SidebarIcon.FILE, TEAL, "BD " + String.format("%,.0f",
+                        system.getCompanyMonthlyTotal()), "before allowances", null, "payrollReport"),
                 card("Letter Requests", SidebarIcon.ENVELOPE, VIOLET, new LetterManager(system).pendingCount(),
                         "salary certificates", null, "letters"),
                 card("Attendance Rate", SidebarIcon.CLOCK, TEAL, stats.getMonthAttendanceRate() + "%", "this month", null,

@@ -911,6 +911,20 @@ public class HrSystem implements Serializable {
     }
 
     /**
+     * Name: getCompanyMonthlyTotal
+     * Purpose: Calculates the total monthly basic pay for the company.
+     *
+     * @return company monthly total in BD, rounded to the fils
+     */
+    public double getCompanyMonthlyTotal() {
+        double total = 0.0;
+        for (Department department : departments) {
+            total += department.getMonthlyTotal();
+        }
+        return Math.round(total * 1000.0) / 1000.0;
+    }
+
+    /**
      * Name: getCompanyAnnualTotal
      * Purpose: Calculates the total annual pay for the company.
      *

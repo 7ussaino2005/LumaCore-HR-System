@@ -408,6 +408,9 @@ public final class SelfTest {
         easyClicksAndPictures(new DataManager(new File("startup.txt"),
                 File.createTempFile("pictures", ".ser")).cleanStart());
 
+        System.out.println("\n[Monthly pay]");
+        monthlyPay(s);
+
         System.out.println("\n[Themes]");
         java.util.Map<RoleTheme, Integer> count = new java.util.EnumMap<>(RoleTheme.class);
         for (HrTypes.Role r : HrTypes.Role.values()) {
@@ -891,6 +894,30 @@ public final class SelfTest {
             n += a.getAction().equals(action) ? 1 : 0;
         }
         return n;
+    }
+
+    private static void monthlyPay(HrSystem s) {
+        check("Monthly pay is a twelfth of the year", PayScale.formatMonthly(44245.75 / 12).equals("BD 3,687.146"));
+        PayrollReport monthly = new PayrollReport(s);
+        PayrollReport twoWeeks = new PayrollReport(s, PayrollReport.Period.FORTNIGHTLY);
+        boolean each = true;
+        double month = 0;
+        double weeks = 0;
+        for (Department d : s.getDepartments()) {
+            for (Employee e : d.getEmployees()) {
+                each &= Math.abs(monthly.getPay(e) - e.getAnnualPay() / 12) < 0.0006
+                        && Math.abs(twoWeeks.getPay(e) - e.getAnnualPay() / 26) < 0.006;
+                month += monthly.getPay(e);
+                weeks += twoWeeks.getPay(e);
+            }
+        }
+        check("Every employee is paid 1/12 a month, or 1/26 in the Req-11 report", each && month > 0);
+        check("Monthly company total adds up", Math.abs(month - monthly.calculateCompanyTotal()) < 0.0006);
+        check("Two-week company total adds up", Math.abs(weeks - twoWeeks.calculateCompanyTotal()) < 0.006);
+        String text = monthly.buildReport();
+        check("The normal report is monthly", text.contains("MONTHLY PAYROLL REPORT") && !text.contains("FORTNIGHTLY")
+                && text.contains(PayScale.formatMonthly(monthly.calculateCompanyTotal())));
+        check("The Req-11 report is still available", twoWeeks.buildReport().contains("FORTNIGHTLY PAYROLL REPORT"));
     }
 
     private static byte[] hash(UserAccount u) throws Exception {

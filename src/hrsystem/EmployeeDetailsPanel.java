@@ -114,7 +114,7 @@ public class EmployeeDetailsPanel extends PagePanel {
                 "Address", employee.getAddress(),
                 "Pay Level", pay ? "Level " + employee.getPayLevel() + " of " + PayScale.MAX_LEVEL : "Restricted",
                 "Annual Pay", pay ? PayScale.formatAmount(employee.getAnnualPay()) : "Restricted",
-                "Fortnightly Pay", pay ? PayScale.formatAmount(employee.getFortnightlyPay()) : "Restricted"),
+                "Monthly Basic Pay", pay ? PayScale.formatMonthly(employee.getMonthlyBasic()) : "Restricted"),
                 BorderLayout.CENTER);
         record.show(employee);
         card.revalidate();

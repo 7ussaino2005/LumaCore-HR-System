@@ -4,8 +4,8 @@ package hrsystem;
  * Name: PayScale
  * Purpose: Foundation-domain class that holds the company-wide pay
  * scale agreement. Every employee is paid exactly one of the eight
- * annual amounts listed here, and employees are paid 1/26th of that
- * amount every fortnight.
+ * annual amounts listed here. Employees are paid once a month (1/12th
+ * of that amount); the two-week amount (1/26th) is kept for Req-11.
  *
  * @author Hussain Alaskari
  * @version 2.0
@@ -90,6 +90,17 @@ public final class PayScale {
      */
     public static String formatAmount(double amount) {
         return String.format("BD %,.2f", amount);
+    }
+
+    /**
+     * Name: formatMonthly
+     * Purpose: Formats a monthly amount to the fils, e.g. "BD 4,461.446".
+     *
+     * @param amount amount in BD
+     * @return the formatted amount
+     */
+    public static String formatMonthly(double amount) {
+        return String.format("BD %,.3f", amount);
     }
 
     /**

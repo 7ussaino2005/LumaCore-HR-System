@@ -9,6 +9,7 @@ import java.io.IOException;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -17,8 +18,9 @@ import javax.swing.JTextArea;
 /**
  * Name: PayrollPanel
  * Purpose: Application-domain screen for Req-11. It shows summary
- * figures, a preview of the fortnightly payroll report and a button
- * that writes the report to the plain-text file payroll.txt.
+ * figures, a preview of the payroll report and a button that writes the
+ * report to the plain-text file payroll.txt. Pay is monthly; the two-week
+ * report that Req-11 asks for can be chosen in the list.
  *
  * @author Hussain Alaskari
  * @version 2.0
@@ -29,7 +31,10 @@ public class PayrollPanel extends PagePanel {
 
     private final JLabel departmentsValue = statValue();
     private final JLabel employeesValue = statValue();
-    private final JLabel fortnightValue = statValue();
+    private final JLabel periodCaption = UITheme.label("", Font.PLAIN, 13, UITheme.TEXT_MUTED);
+    private final JLabel periodValue = statValue();
+    private final JLabel basis = UITheme.label("", Font.PLAIN, 13, UITheme.TEXT_MUTED);
+    private final JComboBox<PayrollReport.Period> periodCombo = new JComboBox<>(PayrollReport.Period.values());
     private final JLabel annualValue = statValue();
     private final JTextArea preview = new JTextArea();
     private final JButton openButton;
@@ -57,10 +62,10 @@ public class PayrollPanel extends PagePanel {
         JPanel stats = new JPanel(new GridLayout(1, 4, 18, 0));
         stats.setOpaque(false);
         stats.setBorder(BorderFactory.createEmptyBorder(0, 0, 20, 0));
-        stats.add(statCard("Departments", departmentsValue, SidebarIcon.DEPARTMENTS));
-        stats.add(statCard("Employees", employeesValue, SidebarIcon.EMPLOYEES));
-        stats.add(statCard("Fortnightly Payroll", fortnightValue, SidebarIcon.PAYROLL));
-        stats.add(statCard("Annual Payroll", annualValue, SidebarIcon.FILE));
+        stats.add(statCard(UITheme.label("Departments", Font.PLAIN, 13, UITheme.TEXT_MUTED), departmentsValue, SidebarIcon.DEPARTMENTS));
+        stats.add(statCard(UITheme.label("Employees", Font.PLAIN, 13, UITheme.TEXT_MUTED), employeesValue, SidebarIcon.EMPLOYEES));
+        stats.add(statCard(periodCaption, periodValue, SidebarIcon.PAYROLL));
+        stats.add(statCard(UITheme.label("Annual Payroll", Font.PLAIN, 13, UITheme.TEXT_MUTED), annualValue, SidebarIcon.FILE));
         getContent().add(stats, BorderLayout.NORTH);
 
         CardPanel card = new CardPanel(new BorderLayout());
@@ -69,10 +74,16 @@ public class PayrollPanel extends PagePanel {
         cardHeader.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, UITheme.BORDER),
                 BorderFactory.createEmptyBorder(18, 24, 16, 24)));
-        cardHeader.add(UITheme.label("Report Preview", Font.BOLD, 16, UITheme.TEXT),
-                BorderLayout.WEST);
-        cardHeader.add(UITheme.label("Each employee is paid 1/26th of their annual salary "
-                + "every fortnight", Font.PLAIN, 13, UITheme.TEXT_MUTED), BorderLayout.EAST);
+        JPanel titles = new JPanel(new GridLayout(2, 1, 0, 2));
+        titles.setOpaque(false);
+        titles.add(UITheme.label("Report Preview", Font.BOLD, 16, UITheme.TEXT));
+        titles.add(basis);
+        cardHeader.add(titles, BorderLayout.CENTER);
+        UITheme.styleComboBox(periodCombo, "Pay period");
+        periodCombo.setPreferredSize(new java.awt.Dimension(240, 42));
+        periodCombo.setToolTipText("Salaries are paid monthly. The two-week report is for the IT7008 brief.");
+        periodCombo.addActionListener(e -> refresh());
+        cardHeader.add(periodCombo, BorderLayout.EAST);
         card.add(cardHeader, BorderLayout.NORTH);
 
         preview.setEditable(false);
@@ -100,12 +111,12 @@ public class PayrollPanel extends PagePanel {
      * Name: statCard
      * Purpose: Creates one summary card (icon, caption and value).
      *
-     * @param caption card caption
+     * @param caption label holding the caption
      * @param value label holding the value
      * @param iconType SidebarIcon type constant
      * @return the card
      */
-    private static JPanel statCard(String caption, JLabel value, int iconType) {
+    private static JPanel statCard(JLabel caption, JLabel value, int iconType) {
         CardPanel card = new CardPanel(new BorderLayout(16, 0));
         card.setBorder(BorderFactory.createEmptyBorder(18, 20, 20, 20));
         card.add(new JLabel(new AvatarIcon(SidebarIcon.of(iconType, UITheme.PRIMARY, 22),
@@ -113,10 +124,27 @@ public class PayrollPanel extends PagePanel {
         JPanel text = new JPanel();
         text.setOpaque(false);
         text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
-        text.add(UITheme.label(caption, Font.PLAIN, 13, UITheme.TEXT_MUTED));
+        text.add(caption);
         text.add(value);
         card.add(text, BorderLayout.CENTER);
         return card;
+    }
+
+    /** Shows whole dinars, so a large total fits; the tooltip is exact. */
+    private static void showAmount(JLabel label, double amount, String exact) {
+        label.setFont(UITheme.font(Font.BOLD, 17));
+        label.setText(String.format("BD %,.0f", amount));
+        label.setToolTipText(exact);
+    }
+
+    /** @return the report for the chosen pay period */
+    private PayrollReport report() {
+        return new PayrollReport(getSystem(), chosenPeriod());
+    }
+
+    private PayrollReport.Period chosenPeriod() {
+        Object chosen = periodCombo.getSelectedItem();
+        return chosen == null ? PayrollReport.Period.MONTHLY : (PayrollReport.Period) chosen;
     }
 
     /**
@@ -128,9 +156,12 @@ public class PayrollPanel extends PagePanel {
         HrSystem system = getSystem();
         departmentsValue.setText(String.valueOf(system.getDepartments().size()));
         employeesValue.setText(String.valueOf(system.getEmployees().size()));
-        fortnightValue.setText(PayScale.formatAmount(system.getCompanyFortnightlyTotal()));
-        annualValue.setText(PayScale.formatAmount(system.getCompanyAnnualTotal()));
-        preview.setText(new PayrollReport(system).buildReport());
+        PayrollReport report = report();
+        periodCaption.setText(chosenPeriod().getColumn());
+        showAmount(periodValue, report.calculateCompanyTotal(), report.format(report.calculateCompanyTotal()));
+        basis.setText(chosenPeriod().getBasis());
+        showAmount(annualValue, system.getCompanyAnnualTotal(), PayScale.formatAmount(system.getCompanyAnnualTotal()));
+        preview.setText(report.buildReport());
         preview.setCaretPosition(0);
         openButton.setEnabled(new File(PayrollReport.REPORT_FILE).exists());
     }
@@ -141,10 +172,10 @@ public class PayrollPanel extends PagePanel {
      */
     private void generateReport() {
         try {
-            lastReport = new PayrollReport(getSystem()).generatePayrollReport();
+            lastReport = report().generatePayrollReport();
             refresh();
             AppDialog.showMessage(this, "Payroll Report",
-                    "The fortnightly payroll report was saved as:\n"
+                    "The payroll report was saved as:\n"
                     + lastReport.getAbsolutePath(), AppDialog.Kind.SUCCESS);
         } catch (IOException | SecurityException exception) {
             AppDialog.showError(this, "Payroll Report",

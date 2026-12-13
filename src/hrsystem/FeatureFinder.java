@@ -44,7 +44,7 @@ public class FeatureFinder extends ModalDialog {
         {"letters", "Letters", "salary certificate employment experience noc no objection bank transfer letter"},
         {"fleet", "Fleet", "car vehicle motorbike fuel card plate"}, {"leave", "Leave", "vacation annual sick holiday"},
         {"attendance", "Attendance", "absence late check in"}, {"payroll", "Payroll", "salary payslip wps gosi sio"},
-        {"payrollReport", "Fortnightly Report", "pay"}, {"discipline", "Discipline", "warning penalty grievance"},
+        {"payrollReport", "Payroll Report", "pay monthly fortnightly two weeks payroll.txt"}, {"discipline", "Discipline", "warning penalty grievance"},
         {"complaints", "Complaints", "complaint harassment bullying investigation grievance"},
         {"offboarding", "Offboarding", "resignation termination end of service gratuity"},
         {"policies", "Policies", "labour law rules handbook"},

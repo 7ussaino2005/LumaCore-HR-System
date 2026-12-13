@@ -180,6 +180,21 @@ public class Department implements Serializable {
     }
 
     /**
+     * Name: getMonthlyTotal
+     * Purpose: Calculates the total monthly basic pay for all employees
+     * in the department.
+     *
+     * @return department monthly total in BD, rounded to the fils
+     */
+    public double getMonthlyTotal() {
+        double total = 0.0;
+        for (Employee employee : employees) {
+            total += employee.getMonthlyBasic();
+        }
+        return Math.round(total * 1000.0) / 1000.0;
+    }
+
+    /**
      * Name: getAnnualTotal
      * Purpose: Calculates the total annual pay for all employees in
      * the department.

@@ -226,7 +226,7 @@ public class DepartmentDetailsPanel extends PagePanel {
                 "Department Head", head == null ? "No head assigned" : head.getFullName()
                 + " (" + head.getFormattedId() + ")",
                 "Employees", String.valueOf(department.getEmployeeCount()),
-                "Fortnightly Payroll", !pay ? "Restricted" : PayScale.formatAmount(department.getFortnightlyTotal()),
+                "Monthly Basic Payroll", !pay ? "Restricted" : PayScale.formatMonthly(department.getMonthlyTotal()),
                 "Annual Payroll", !pay ? "Restricted" : PayScale.formatAmount(department.getAnnualTotal()),
                 "Average Annual Pay", !pay ? "Restricted" : department.getEmployeeCount() == 0 ? "-"
                 : PayScale.formatAmount(department.getAnnualTotal()
