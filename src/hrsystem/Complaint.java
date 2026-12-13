@@ -408,6 +408,8 @@ public class Complaint implements Serializable {
     private String originalHash;
     private String investigator;
     private LocalDate investigationDue;
+    private LocalDate requestedDue;
+    private String requestedReason;
     private String findings;
     private String recommendation;
     private Outcome outcome;
@@ -493,6 +495,25 @@ public class Complaint implements Serializable {
 
     void setPriority(Priority priority) {
         this.priority = priority;
+    }
+
+    void requestDue(LocalDate due, String reason) {
+        this.requestedDue = due;
+        this.requestedReason = reason;
+    }
+
+    void setInvestigationDue(LocalDate due) {
+        this.investigationDue = due;
+    }
+
+    /** @return the new deadline the investigator asked for, or null */
+    public LocalDate getRequestedDue() {
+        return requestedDue;
+    }
+
+    /** @return why more time is needed, or null */
+    public String getRequestedReason() {
+        return requestedReason;
     }
 
     void setInvestigator(String investigator, LocalDate due) {

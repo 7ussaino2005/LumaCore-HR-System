@@ -94,12 +94,12 @@ public class DepartmentStaffPanel extends PagePanel {
         updating = true;
         departmentCombo.removeAllItems();
         departmentCombo.addItem(null);
-        for (Department department : getSystem().getDepartments()) {
+        for (Department department : getSystem().getDepartmentsInScope()) {
             departmentCombo.addItem(department);
         }
-        if (getSystem().getDepartments().contains(selected)) {
+        if (getSystem().getDepartmentsInScope().contains(selected)) {
             departmentCombo.setSelectedItem(selected);
-        } else if (!getSystem().getDepartments().isEmpty()) {
+        } else if (!getSystem().getDepartmentsInScope().isEmpty()) {
             departmentCombo.setSelectedIndex(1);
         }
         updating = false;
@@ -114,7 +114,7 @@ public class DepartmentStaffPanel extends PagePanel {
     private void showStaff() {
         Department department = (Department) departmentCombo.getSelectedItem();
         if (department == null) {
-            staffArea.setText(getSystem().getDepartments().isEmpty()
+            staffArea.setText(getSystem().getDepartmentsInScope().isEmpty()
                     ? "There are no departments yet. Add one on the Departments screen."
                     : "Select a department to see its employees.");
             countLabel.setText(" ");
@@ -138,7 +138,8 @@ public class DepartmentStaffPanel extends PagePanel {
             text.append(String.format("%-4d %-34s %-11s %16s%n", number++,
                     name.length() > 34 ? name.substring(0, 31) + "..." : name,
                     employee.getFormattedId(),
-                    PayScale.formatAmount(employee.getAnnualPay())));
+                    PageAccess.maySeePay(getSystem(), employee)
+                    ? PayScale.formatAmount(employee.getAnnualPay()) : "Restricted"));
         }
         if (department.getEmployeeCount() == 0) {
             text.append("No employees are currently assigned to this department.\n");
@@ -146,7 +147,8 @@ public class DepartmentStaffPanel extends PagePanel {
         text.append(rule).append('\n');
         text.append(String.format("%-51s %16s%n", "Total annual pay ("
                 + department.getEmployeeCount() + " employees)",
-                PayScale.formatAmount(department.getAnnualTotal())));
+                can(UserAccount.Permission.VIEW_SALARY) ? PayScale.formatAmount(department.getAnnualTotal())
+                : "Restricted"));
         staffArea.setText(text.toString());
         staffArea.setCaretPosition(0);
         countLabel.setText(department.getEmployeeCount() + " employees");

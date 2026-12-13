@@ -164,7 +164,7 @@ public class DatePicker extends JPanel {
         footer.add(today);
 
         JPanel body = new JPanel(new BorderLayout(0, 8));
-        body.setBackground(Color.WHITE);
+        body.setBackground(UITheme.SURFACE);
         body.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
         body.add(header, BorderLayout.NORTH);
         body.add(days, BorderLayout.CENTER);
@@ -176,7 +176,7 @@ public class DatePicker extends JPanel {
     private JButton navButton(String text, int delta) {
         JButton b = UITheme.button(text, UITheme.ButtonStyle.SECONDARY);
         b.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
-        b.setPreferredSize(new Dimension(34, 28));
+        b.setPreferredSize(new Dimension(44, 40));
         b.setToolTipText(delta < 0 ? "Previous month" : "Next month");
         b.addActionListener(e -> showMonth(selectedMonth().plusMonths(delta)));
         return b;
@@ -231,7 +231,7 @@ public class DatePicker extends JPanel {
             DayOfWeek d = DayOfWeek.SATURDAY.plus(i);
             JLabel l = new JLabel(d.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), SwingConstants.CENTER);
             l.setFont(UITheme.font(Font.BOLD, 12));
-            l.setForeground(d == DayOfWeek.FRIDAY || d == DayOfWeek.SATURDAY ? new Color(185, 28, 28)
+            l.setForeground(d == DayOfWeek.FRIDAY || d == DayOfWeek.SATURDAY ? UITheme.DANGER
                     : UITheme.TEXT_MUTED);
             days.add(l);
         }
@@ -252,15 +252,15 @@ public class DatePicker extends JPanel {
             b.setFont(UITheme.font(date.equals(HrDates.today()) ? Font.BOLD : Font.PLAIN, 13));
             b.setFocusPainted(false);
             b.setBorder(BorderFactory.createEmptyBorder(6, 0, 6, 0));
-            b.setPreferredSize(new Dimension(36, 30));
+            b.setPreferredSize(new Dimension(44, 40));
             boolean allowed = (min == null || !date.isBefore(min)) && (max == null || !date.isAfter(max));
             b.setEnabled(allowed);
             boolean isSelected = date.equals(selected);
             b.setOpaque(true);
             b.setContentAreaFilled(true);
             b.setBackground(isSelected ? UITheme.PRIMARY : date.equals(HrDates.today())
-                    ? UITheme.PRIMARY_SOFT : Color.WHITE);
-            b.setForeground(isSelected ? Color.WHITE : UITheme.TEXT);
+                    ? UITheme.PRIMARY_SOFT : UITheme.SURFACE);
+            b.setForeground(isSelected ? UITheme.ON_PRIMARY : UITheme.TEXT);
             if (allowed) {
                 b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                 b.addActionListener(e -> pick(date));

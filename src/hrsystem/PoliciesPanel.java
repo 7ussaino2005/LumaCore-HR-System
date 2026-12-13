@@ -8,7 +8,6 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import javax.swing.JButton;
-import javax.swing.JTabbedPane;
 
 /**
  * Name: PoliciesPanel
@@ -97,12 +96,34 @@ public class PoliciesPanel extends PagePanel {
      */
     public PoliciesPanel(PageNavigator navigator) {
         super(navigator, "HR Policies & Legal Settings");
-        JButton time = actionButton("Working Time", SidebarIcon.LIST, UITheme.ButtonStyle.SECONDARY);
+        JButton time = gate(actionButton("Working Time", SidebarIcon.LIST, UITheme.ButtonStyle.SECONDARY),
+                UserAccount.Permission.MANAGE_POLICIES);
         time.addActionListener(e -> workingTime());
         addAction(time);
-        JButton hol = actionButton("Add Holiday", SidebarIcon.PLUS, UITheme.ButtonStyle.PRIMARY);
+        JButton hol = gate(actionButton("Add Holiday", SidebarIcon.PLUS, UITheme.ButtonStyle.PRIMARY),
+                UserAccount.Permission.MANAGE_POLICIES);
         hol.addActionListener(e -> addHoliday());
         addAction(hol);
+        JButton who = gate(actionButton("Acceptance", SidebarIcon.USERS, UITheme.ButtonStyle.SECONDARY),
+                UserAccount.Permission.MANAGE_POLICIES);
+        who.setToolTipText("See who accepted the policies, or ask everyone to read them again");
+        who.addActionListener(e -> {
+            String choice = AppDialog.choose(this, "Policy Acceptance", "What do you want to do?",
+                    Arrays.asList("See who accepted", "Ask everyone to read the policies again"), "Choose...", "Continue");
+            if ("See who accepted".equals(choice)) {
+                acceptance();
+            } else if (choice != null) {
+                askAgain();
+            }
+        });
+        addAction(who);
+        accept.addActionListener(e -> {
+            if (AppDialog.confirm(this, "Accept the Policies", "Do you confirm that you have read and understood the "
+                    + "company policies on this page?", "Yes, I Accept", false, null, null)) {
+                run("Accept the Policies", () -> workspace().acceptPolicies());
+            }
+        });
+        addAction(accept);
 
         rules.setNoun("rules").setSearch(r -> r.getName() + " " + r.getArticle() + " " + r.getDescription() + " "
                 + r.getKey());
@@ -116,11 +137,17 @@ public class PoliciesPanel extends PagePanel {
         rules.column("Verification", 150, (t, i, r) -> StyledTable.badgeCell(t, i, Badges.verification(r.getVerification())),
                 Comparator.comparing(LegalRule::getVerification), r -> r.getVerification().getLabel()
                 + (r.getVerifiedDate() == null ? "" : " " + r.getVerifiedDate()));
+        rules.textColumn("Next review", 130, r -> workspace().getRuleReview(r) == null ? "-"
+                : HrDates.format(workspace().getRuleReview(r)), r -> workspace().getDueReviews().contains(r.getKey())
+                ? "Review is due" : null, null);
+        JButton review = gate(rules.addFooterButton("Set Review Date", SidebarIcon.CALENDAR, this::reviewDate),
+                UserAccount.Permission.MANAGE_POLICIES);
+        review.setToolTipText("Choose when a legal rule must be checked again");
         rules.addFilter("All Categories", Arrays.asList(HrTypes.RuleCategory.values()), (r, c) -> r.getCategory() == c);
         rules.addFilter("Any Status", Arrays.asList(HrTypes.Verification.values()), (r, v) -> r.getVerification() == v);
         rules.onClick(this::editRule);
-        rules.addFooterButton("Compliance Matrix CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
-                "Legal compliance matrix", matrix()));
+        gate(rules.addFooterButton("Compliance Matrix CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
+                "Legal compliance matrix", matrix())), UserAccount.Permission.EXPORT);
 
         holidays.setNoun("holidays").setSearch(PublicHoliday::getName);
         holidays.textColumn("Date", 160, h -> HrDates.format(h.getDate()), h -> h.getDate().getDayOfWeek().toString(),
@@ -133,12 +160,59 @@ public class PoliciesPanel extends PagePanel {
                 ? "Falls on a rest day - give a replacement day (Art. 64)" : "Paid holiday (Art. 64)", null, null);
         holidays.onClick(this::holidayActions);
 
-        JTabbedPane tabs = new JTabbedPane();
-        tabs.setFont(UITheme.font(Font.BOLD, 14));
+        FlatTabs tabs = new FlatTabs();
         tabs.addTab("Policy Handbook", scrollable(handbook));
         tabs.addTab("Rules Engine", rules);
         tabs.addTab("Public Holidays", holidays);
         getContent().add(tabs, BorderLayout.CENTER);
+    }
+
+    private final JButton accept = actionButton("I Accept", SidebarIcon.CHECK, UITheme.ButtonStyle.PRIMARY);
+
+    private WorkspaceManager workspace() {
+        return new WorkspaceManager(getSystem());
+    }
+
+    /** Publishes a policy change; every user must accept again. */
+    private void askAgain() {
+        FormDialog f = new FormDialog(this, "Ask Everyone to Read the Policies Again", 540);
+        f.area("t", "What changed?", "", "This text is published in the news").onSave("Publish", null,
+                form -> workspace().publishPolicies(form.getText("t")));
+        if (f.open()) {
+            getNavigator().dataChanged();
+        }
+    }
+
+    /** Lists who accepted the current policies and who did not. */
+    private void acceptance() {
+        List<String> yes = new ArrayList<>();
+        List<String> no = new ArrayList<>();
+        for (UserAccount u : getSystem().getUsers()) {
+            if (workspace().hasAcceptedPolicies(u)) {
+                yes.add(u.getDisplayName() + "  -  " + HrDates.format(workspace().acceptedAt(u)));
+            } else {
+                no.add(u.getDisplayName());
+            }
+        }
+        new DocumentTextDialog(this, "Policy Acceptance", yes.size() + " of " + (yes.size() + no.size())
+                + " users accepted the current policies.\n\nACCEPTED\n" + String.join("\n", yes) + "\n\nNOT YET\n"
+                + String.join("\n", no)).open();
+    }
+
+    private void reviewDate() {
+        FormDialog f = new FormDialog(this, "Review Date of a Legal Rule", 560);
+        f.combo("r", "Rule", new ArrayList<>(getSystem().getPolicy().getRules()), null)
+                .date("d", "Check it again on", HrDates.today().plusMonths(6))
+                .onSave("Save", null, form -> {
+                    LegalRule r = form.getChoice("r");
+                    if (r == null) {
+                        throw new IllegalArgumentException("Choose a rule.");
+                    }
+                    workspace().setRuleReview(r, form.getDate("d"));
+                });
+        if (f.open()) {
+            getNavigator().dataChanged();
+        }
     }
 
     private static String limits(LegalRule r) {
@@ -174,7 +248,7 @@ public class PoliciesPanel extends PagePanel {
         intro.setFont(UITheme.font(Font.PLAIN, 14));
         intro.setForeground(UITheme.TEXT);
         intro.setOpaque(true);
-        intro.setBackground(new java.awt.Color(239, 246, 255));
+        intro.setBackground(UITheme.SURFACE_MUTED);
         intro.setBorder(javax.swing.BorderFactory.createEmptyBorder(14, 16, 14, 16));
         intro.setAlignmentX(0f);
         handbook.add(intro);
@@ -187,7 +261,7 @@ public class PoliciesPanel extends PagePanel {
             javax.swing.JPanel body = new javax.swing.JPanel();
             body.setOpaque(false);
             body.setLayout(new javax.swing.BoxLayout(body, javax.swing.BoxLayout.Y_AXIS));
-            javax.swing.JLabel text = new javax.swing.JLabel("<html><div style='width:360px;color:#4B5563'>"
+            javax.swing.JLabel text = new javax.swing.JLabel("<html><div style='width:360px;color:" + UITheme.html(UITheme.TEXT) + "'>"
                     + ModalDialog.escape(topic[1]) + "</div></html>");
             text.setFont(UITheme.font(Font.PLAIN, 13));
             text.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 0, 8, 0));
@@ -223,11 +297,9 @@ public class PoliciesPanel extends PagePanel {
         javax.swing.JPanel row = infoRow(r.getName(), r.getDisplayValue() + "   •   " + article, !verified);
         row.setToolTipText(r.getDescription());
         row.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
-        row.addMouseListener(new java.awt.event.MouseAdapter() {
-            @Override
-            public void mouseClicked(java.awt.event.MouseEvent e) {
-                editRule(r);
-            }
+        EasyClick.highlight(row);
+        EasyClick.on(row, e -> {
+            editRule(r);
         });
         return row;
     }
@@ -237,9 +309,9 @@ public class PoliciesPanel extends PagePanel {
         row.setOpaque(false);
         row.setBorder(javax.swing.BorderFactory.createCompoundBorder(
                 javax.swing.BorderFactory.createMatteBorder(1, 0, 0, 0, UITheme.BORDER),
-                javax.swing.BorderFactory.createEmptyBorder(6, 0, 6, 0)));
+                javax.swing.BorderFactory.createEmptyBorder(9, 4, 9, 4)));
         javax.swing.JLabel left = new javax.swing.JLabel("<html><b>" + ModalDialog.escape(name)
-                + "</b><br><span style='color:#6B7280'>" + ModalDialog.escape(value) + "</span></html>");
+                + "</b><br><span style='color:" + UITheme.html(UITheme.TEXT_MUTED) + "'>" + ModalDialog.escape(value) + "</span></html>");
         left.setFont(UITheme.font(Font.PLAIN, 13));
         left.setForeground(UITheme.TEXT);
         row.add(left, BorderLayout.CENTER);
@@ -255,12 +327,14 @@ public class PoliciesPanel extends PagePanel {
     @Override
     public void refresh() {
         buildHandbook();
+        accept.setVisible(getSystem().getCurrentUser() != null
+                && !workspace().hasAcceptedPolicies(getSystem().getCurrentUser()));
         handbook.revalidate();
         handbook.repaint();
         List<LegalRule> list = new ArrayList<>(getSystem().getPolicy().getRules());
         rules.setRows(list);
         holidays.setRows(getSystem().getPolicy().getHolidays());
-        setTitle("HR Policies & Legal Settings  •  " + getSystem().getPolicy().countNeedingReview()
+        setTitle("HR Policies  •  " + getSystem().getPolicy().countNeedingReview()
                 + " need review");
     }
 

@@ -125,6 +125,17 @@ public class ModalDialog extends JDialog {
                 dispose();
             }
         });
+        root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyboardShortcuts.key(KeyEvent.VK_W), "close");
+    }
+
+    /**
+     * Name: saveWithKeyboard
+     * Purpose: Lets Ctrl/Cmd+S press the save button of the dialog.
+     *
+     * @param save the save button
+     */
+    protected void saveWithKeyboard(JButton save) {
+        KeyboardShortcuts.bind(getRootPane(), KeyboardShortcuts.key(KeyEvent.VK_S), save::doClick);
     }
 
     /**
@@ -300,7 +311,7 @@ public class ModalDialog extends JDialog {
      * @return the label
      */
     protected static JLabel fieldLabel(String text) {
-        return UITheme.label(text, Font.PLAIN, 14, new Color(55, 65, 81));
+        return UITheme.label(text, Font.PLAIN, 14, UITheme.TEXT);
     }
 
     /**
@@ -314,7 +325,7 @@ public class ModalDialog extends JDialog {
     protected static JLabel messageLabel(String message, int width) {
         String html = "<html><div style='width:" + width + "px;line-height:1.5'>"
                 + escape(message).replace("\n", "<br>") + "</div></html>";
-        return UITheme.label(html, Font.PLAIN, 15, new Color(55, 65, 81));
+        return UITheme.label(html, Font.PLAIN, 15, UITheme.TEXT);
     }
 
     /**

@@ -19,7 +19,7 @@ import java.util.Locale;
  * message explains why, and the user interface displays that message.
  *
  * @author Hussain Alaskari
- * @version 2.0
+ * @version 5.0
  */
 public class HrSystem implements Serializable {
 
@@ -95,12 +95,18 @@ public class HrSystem implements Serializable {
     /** Who held each fleet item and when. */
     private ArrayList<FleetItem.Assignment> fleetAssignments;
 
+    /** News, recognition, feedback and requests (null before version 6). */
+    private Workspace workspace;
+
     private int nextComplaintId;
     private int nextFleetId;
     private int nextRequestId;
 
     /** User currently signed in (not saved). */
     private transient UserAccount currentUser;
+
+    /** Administrator behind a "View as User" copy (not saved). */
+    private transient UserAccount previewer;
 
     /**
      * Name: HrSystem Constructor
@@ -194,6 +200,9 @@ public class HrSystem implements Serializable {
         if (fleetAssignments == null) {
             fleetAssignments = new ArrayList<>();
         }
+        if (workspace == null) {
+            workspace = new Workspace();
+        }
         nextComplaintId = Math.max(1, nextComplaintId);
         nextFleetId = Math.max(1, nextFleetId);
         nextRequestId = Math.max(1, nextRequestId);
@@ -202,6 +211,41 @@ public class HrSystem implements Serializable {
     // ------------------------------------------------------------------
     // Users, audit and module data
     // ------------------------------------------------------------------
+
+    /**
+     * Name: previewCopy
+     * Purpose: Copies the whole system in memory and signs the selected
+     * user in on the copy, for "View as User". No password is needed and
+     * the real data cannot be reached from the copy.
+     *
+     * @param target the account to look through
+     * @return the copy
+     * @throws IOException if the copy cannot be made
+     * @throws SecurityException unless an administrator is signed in
+     */
+    HrSystem previewCopy(UserAccount target) throws IOException {
+        if (currentUser == null || currentUser.getRole() != HrTypes.Role.ADMIN || !currentUser.isActive()) {
+            throw new SecurityException("Only a System Administrator can preview another account.");
+        }
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(bytes)) {
+            out.writeObject(this);
+        }
+        HrSystem copy;
+        try {
+            copy = DataManager.readSafely(new java.io.ByteArrayInputStream(bytes.toByteArray()));
+        } catch (ClassNotFoundException exception) {
+            throw new IOException("The preview could not be prepared.", exception);
+        }
+        copy.currentUser = copy.findUser(target.getUsername());
+        copy.previewer = copy.findUser(currentUser.getUsername());
+        return copy;
+    }
+
+    /** @return the administrator behind a preview copy, otherwise null */
+    UserAccount getPreviewer() {
+        return previewer;
+    }
 
     /**
      * Name: getPolicy
@@ -252,7 +296,30 @@ public class HrSystem implements Serializable {
      * @return true if allowed
      */
     public boolean can(UserAccount.Permission permission) {
-        return currentUser == null || currentUser.can(permission);
+        return currentUser == null || currentUser.can(permission)
+                || permission == UserAccount.Permission.APPROVE_LEAVE && isStandIn(currentUser);
+    }
+
+    /** Department of the employee linked to an account, or null. */
+    Department departmentOf(UserAccount user) {
+        Employee e = user == null ? null : findEmployee(user.getEmployeeId());
+        return e == null ? null : getDepartmentOf(e);
+    }
+
+    /** Tells whether a manager named this active user as stand-in for today. */
+    private boolean isStandIn(UserAccount user) {
+        if (user.isActive() && user.getEmployeeId() > 0) {
+            for (Workspace.StandIn s : workspace.standIns) {
+                UserAccount manager = findUser(s.manager);
+                if (s.standIn.equals(user.getUsername()) && s.isActive(HrDates.today()) && manager != null
+                        && manager.isActive() && manager.getRole() == HrTypes.Role.DEPARTMENT_MANAGER
+                        && manager.can(UserAccount.Permission.APPROVE_LEAVE)
+                        && departmentOf(user) != null && departmentOf(user) == departmentOf(manager)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -310,6 +377,7 @@ public class HrSystem implements Serializable {
         if (user == null) {
             throw new NullPointerException("User cannot be null.");
         }
+        require(UserAccount.Permission.MANAGE_USERS);
         if (findUser(user.getUsername()) != null) {
             throw new IllegalArgumentException("The username \"" + user.getUsername()
                     + "\" is already taken.");
@@ -327,6 +395,7 @@ public class HrSystem implements Serializable {
      * @throws IllegalStateException if the removal is not allowed
      */
     public void removeUser(UserAccount user) {
+        require(UserAccount.Permission.MANAGE_USERS);
         if (user == currentUser) {
             throw new IllegalStateException("You cannot delete your own account.");
         }
@@ -346,7 +415,7 @@ public class HrSystem implements Serializable {
     public int countAdmins() {
         int count = 0;
         for (UserAccount u : users) {
-            if (u.getRole() == HrTypes.Role.ADMIN && u.isActive()) {
+            if (u.getRole() == HrTypes.Role.ADMIN && u.isActive() && !u.isAdminLocked()) {
                 count++;
             }
         }
@@ -362,7 +431,37 @@ public class HrSystem implements Serializable {
      * @param details description
      */
     public void audit(String action, String record, String details) {
+        PreviewMode.requireWritable();
         auditLog.add(new AuditEntry(getCurrentUserName(), action, record, details));
+    }
+
+    /**
+     * Name: keepAuditOf
+     * Purpose: Adds the audit entries of another copy of the system that
+     * are missing here. Used after a restore or Clean Start, so that going
+     * back to older data never hides what was done in the meantime.
+     *
+     * @param other the system that was replaced
+     * @return the number of entries added
+     */
+    int keepAuditOf(HrSystem other) {
+        java.util.Set<String> known = new java.util.HashSet<>();
+        for (AuditEntry a : auditLog) {
+            known.add(auditKey(a));
+        }
+        int added = 0;
+        for (AuditEntry a : other.auditLog) {
+            if (known.add(auditKey(a))) {
+                auditLog.add(a);
+                added++;
+            }
+        }
+        auditLog.sort(Comparator.comparing(AuditEntry::getTime));
+        return added;
+    }
+
+    private static String auditKey(AuditEntry a) {
+        return a.getTime() + "|" + a.getUser() + "|" + a.getAction() + "|" + a.getRecord() + "|" + a.getDetails();
     }
 
     /**
@@ -464,22 +563,76 @@ public class HrSystem implements Serializable {
     }
 
     /**
+     * Name: findAccountOf
+     * Purpose: Finds the account linked to an employee whatever its
+     * status, so that a second one is never created.
+     *
+     * @param employeeId the employee
+     * @return the account or null
+     */
+    public UserAccount findAccountOf(int employeeId) {
+        for (UserAccount u : users) {
+            if (employeeId > 0 && u.getEmployeeId() == employeeId) {
+                return u;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Name: isInScope
-     * Purpose: Record-level access check. A Department Manager may act
-     * only on employees of the department of the employee their account
-     * is linked to; every other staff role sees the whole company.
+     * Purpose: Record-level access check. A Department Manager, and a
+     * self-service employee who was given extra permissions, may act only
+     * on employees of their own department; every other staff role sees
+     * the whole company.
      *
      * @param employeeId the employee being acted on
      * @return true if the signed-in user may act on that employee
      */
     public boolean isInScope(int employeeId) {
-        if (currentUser == null || currentUser.getRole() != HrTypes.Role.DEPARTMENT_MANAGER) {
+        if (!isDepartmentScoped()) {
             return true;
         }
         Employee own = findEmployee(currentUser.getEmployeeId());
         Employee target = findEmployee(employeeId);
         Department mine = own == null ? null : getDepartmentOf(own);
         return mine != null && target != null && mine == getDepartmentOf(target);
+    }
+
+    /** @return true if the signed-in user is limited to one department */
+    public boolean isDepartmentScoped() {
+        return currentUser != null && (currentUser.getRole() == HrTypes.Role.DEPARTMENT_MANAGER
+                || currentUser.getRole() == HrTypes.Role.EMPLOYEE);
+    }
+
+    /**
+     * Name: getEmployeesInScope
+     * Purpose: Returns the employees the signed-in user may see.
+     *
+     * @return a new list
+     */
+    public List<Employee> getEmployeesInScope() {
+        ArrayList<Employee> list = new ArrayList<>(employees);
+        if (isDepartmentScoped()) {
+            list.removeIf(e -> !isInScope(e.getEmployeeId()));
+        }
+        return list;
+    }
+
+    /**
+     * Name: getDepartmentsInScope
+     * Purpose: Returns the departments the signed-in user may see.
+     *
+     * @return a new list
+     */
+    public List<Department> getDepartmentsInScope() {
+        ArrayList<Department> list = new ArrayList<>(departments);
+        if (isDepartmentScoped()) {
+            Employee own = findEmployee(currentUser.getEmployeeId());
+            Department mine = own == null ? null : getDepartmentOf(own);
+            list.removeIf(d -> d != mine);
+        }
+        return list;
     }
 
     /**
@@ -496,6 +649,10 @@ public class HrSystem implements Serializable {
     }
 
     // Package-private mutable access for the module managers.
+
+    Workspace workspace() {
+        return workspace;
+    }
 
     ArrayList<Complaint> complaintList() {
         return complaints;
@@ -787,7 +944,7 @@ public class HrSystem implements Serializable {
      */
     public Employee addEmployee(String firstName, String lastName,
             char gender, String address, int payLevel) {
-        require(UserAccount.Permission.EDIT_EMPLOYEES);
+        require(UserAccount.Permission.ADD_EMPLOYEES);
 
         Employee employee = new Employee(nextEmployeeId, firstName,
                 lastName, gender, address, payLevel);
@@ -815,7 +972,7 @@ public class HrSystem implements Serializable {
      */
     public Employee addEmployee(String firstName, String lastName,
             char gender, String address, int payLevel, int departmentId) {
-        require(UserAccount.Permission.EDIT_EMPLOYEES);
+        require(UserAccount.Permission.ADD_EMPLOYEES);
 
         Department department = requireDepartment(departmentId);
         Employee employee = addEmployee(firstName, lastName, gender,
@@ -846,6 +1003,9 @@ public class HrSystem implements Serializable {
         require(UserAccount.Permission.EDIT_EMPLOYEES);
 
         Employee employee = requireEmployee(employeeId);
+        if (payLevel != employee.getPayLevel()) {
+            require(UserAccount.Permission.VIEW_SALARY);
+        }
 
         // Validate everything first by building a temporary employee.
         Employee checked = new Employee(employeeId, firstName, lastName,
@@ -880,7 +1040,7 @@ public class HrSystem implements Serializable {
      * @throws IllegalArgumentException if the employee does not exist
      */
     public Employee deleteEmployee(int employeeId) {
-        require(UserAccount.Permission.EDIT_EMPLOYEES);
+        require(UserAccount.Permission.DELETE_EMPLOYEES);
         Employee employee = requireEmployee(employeeId);
         Department department = getDepartmentOf(employee);
         if (department != null) {
@@ -908,8 +1068,9 @@ public class HrSystem implements Serializable {
         attendance.removeIf(r -> r.getEmployeeId() == employeeId);
         disciplinaryCases.removeIf(c -> c.getEmployeeId() == employeeId);
         offboardingCases.removeIf(c -> c.getEmployeeId() == employeeId);
+        WorkspaceManager.purge(workspace, employeeId);
         for (UserAccount u : users) {
-            if (u.getEmployeeId() == employeeId && u.getRole() == HrTypes.Role.EMPLOYEE) {
+            if (u.getEmployeeId() == employeeId && u.getRole() != HrTypes.Role.ADMIN) {
                 u.update(u.getDisplayName(), u.getRole(), u.getEmployeeId(), false);
             }
         }
@@ -945,7 +1106,7 @@ public class HrSystem implements Serializable {
      * @throws IllegalArgumentException if the name or location is invalid
      */
     public Department addDepartment(String name, String location) {
-        require(UserAccount.Permission.EDIT_EMPLOYEES);
+        require(UserAccount.Permission.ADD_EMPLOYEES);
         Department department = new Department(nextDepartmentId, name, location);
         departments.add(department);
         nextDepartmentId++;
@@ -987,7 +1148,7 @@ public class HrSystem implements Serializable {
      * @throws IllegalStateException if the department still has employees
      */
     public Department deleteDepartment(int departmentId) {
-        require(UserAccount.Permission.EDIT_EMPLOYEES);
+        require(UserAccount.Permission.DELETE_EMPLOYEES);
         Department department = requireDepartment(departmentId);
         if (department.getEmployeeCount() > 0) {
             throw new IllegalStateException(department.getName()

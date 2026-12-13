@@ -47,7 +47,17 @@ public class DocumentViewer extends ModalDialog {
         this.document = document;
         this.company = company;
         this.log = log;
-        JTextArea area = new JTextArea(text, 24, 70);
+        JTextArea area = new JTextArea(text, 24, 70) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void copy() {
+                super.copy();
+                if (getSelectedText() != null) {
+                    note("Copied text"); // also when copied with the keyboard
+                }
+            }
+        };
         UITheme.styleTextArea(area, "");
         area.setEditable(false);
         area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
@@ -61,12 +71,12 @@ public class DocumentViewer extends ModalDialog {
         addFooterButton(button("Copy Text", UITheme.ButtonStyle.SECONDARY, () -> {
             if (document != null) {
                 DocumentExport.copyText(document.get());
+                note("Copied text");
             } else {
                 area.selectAll();
                 area.copy();
                 area.select(0, 0);
             }
-            note("Copied text");
             showSuccess("Copied to the clipboard.");
         }));
         if (document != null) {

@@ -83,4 +83,23 @@ public interface PageNavigator {
     default void showEmployeeProfile(Employee employee, String tab) {
         showEmployeeDetails(employee);
     }
+
+    /**
+     * Name: openProfile
+     * Purpose: Opens the personal profile page of an employee.
+     *
+     * @param employee the employee
+     */
+    default void openProfile(Employee employee) {
+        showEmployeeDetails(employee);
+    }
+
+    /**
+     * Name: restyle
+     * Purpose: Builds the window again after the user changed its colours,
+     * text size or picture.
+     */
+    default void restyle() {
+        dataChanged();
+    }
 }

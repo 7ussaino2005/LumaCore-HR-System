@@ -67,6 +67,40 @@ public class SidebarIcon implements Icon {
     /** Map pin icon (location). */
     public static final int PIN = 22;
 
+    /** Notification bell. */
+    public static final int BELL = 23;
+    /** Envelope (letters). */
+    public static final int ENVELOPE = 24;
+    /** Car (fleet). */
+    public static final int CAR = 25;
+    /** Calendar (leave). */
+    public static final int CALENDAR = 26;
+    /** Clock (attendance). */
+    public static final int CLOCK = 27;
+    /** Speech bubble (complaints). */
+    public static final int CHAT = 28;
+    /** Open book (policies). */
+    public static final int BOOK = 29;
+    /** Shield (audit and security). */
+    public static final int SHIELD = 30;
+    /** Sliders (settings). */
+    public static final int GEAR = 31;
+    /** Storage cylinder (backups). */
+    public static final int DATABASE = 32;
+    /** Eye (preview). */
+    public static final int EYE = 33;
+
+    /** Three lines (show or hide the menu). */
+    public static final int MENU = 34;
+    /** Award ribbon (recognition). */
+    public static final int AWARD = 35;
+    /** Megaphone (news). */
+    public static final int NEWS = 36;
+    /** Light bulb (ideas). */
+    public static final int IDEA = 37;
+    /** Camera (pictures). */
+    public static final int CAMERA = 38;
+
     /** Which icon to draw. */
     private final int type;
     /** Line colour. */
@@ -296,6 +330,118 @@ public class SidebarIcon implements Icon {
                 g.drawLine(10, 6, 20, 6);
                 g.drawLine(10, 12, 20, 12);
                 g.drawLine(10, 18, 20, 18);
+                break;
+            case MENU:
+                g.drawLine(4, 6, 20, 6);
+                g.drawLine(4, 12, 20, 12);
+                g.drawLine(4, 18, 20, 18);
+                break;
+            case AWARD:
+                g.drawOval(6, 2, 12, 12);
+                g.drawLine(9, 13, 7, 22);
+                g.drawLine(7, 22, 12, 19);
+                g.drawLine(12, 19, 17, 22);
+                g.drawLine(17, 22, 15, 13);
+                break;
+            case NEWS:
+                g.drawLine(4, 9, 4, 14);
+                g.drawLine(4, 9, 18, 4);
+                g.drawLine(4, 14, 18, 19);
+                g.drawLine(18, 4, 18, 19);
+                g.drawLine(8, 15, 9, 20);
+                g.drawLine(9, 20, 12, 20);
+                break;
+            case IDEA:
+                g.drawArc(6, 2, 12, 13, -50, 280);
+                g.drawLine(9, 14, 9, 17);
+                g.drawLine(15, 14, 15, 17);
+                g.drawLine(9, 17, 15, 17);
+                g.drawLine(10, 21, 14, 21);
+                break;
+            case CAMERA:
+                g.drawRoundRect(2, 7, 20, 13, 4, 4);
+                g.drawLine(8, 7, 10, 4);
+                g.drawLine(10, 4, 14, 4);
+                g.drawLine(14, 4, 16, 7);
+                g.drawOval(8, 9, 8, 8);
+                break;
+            case BELL:
+                g.drawArc(6, 4, 12, 14, 0, 180);
+                g.drawLine(6, 11, 6, 16);
+                g.drawLine(18, 11, 18, 16);
+                g.drawLine(4, 17, 20, 17);
+                g.drawArc(10, 17, 4, 4, 180, 180);
+                break;
+            case ENVELOPE:
+                g.drawRoundRect(3, 5, 18, 14, 3, 3);
+                g.drawLine(4, 7, 12, 13);
+                g.drawLine(20, 7, 12, 13);
+                break;
+            case CAR:
+                g.drawRoundRect(2, 11, 20, 6, 3, 3);
+                g.drawLine(5, 11, 8, 6);
+                g.drawLine(8, 6, 16, 6);
+                g.drawLine(16, 6, 19, 11);
+                g.fillOval(5, 15, 4, 4);
+                g.fillOval(15, 15, 4, 4);
+                break;
+            case CALENDAR:
+                g.drawRoundRect(3, 5, 18, 16, 3, 3);
+                g.drawLine(3, 10, 21, 10);
+                g.drawLine(8, 3, 8, 6);
+                g.drawLine(16, 3, 16, 6);
+                g.fillRect(7, 13, 2, 2);
+                g.fillRect(11, 13, 2, 2);
+                g.fillRect(15, 13, 2, 2);
+                break;
+            case CLOCK:
+                g.drawOval(3, 3, 18, 18);
+                g.drawLine(12, 7, 12, 12);
+                g.drawLine(12, 12, 16, 14);
+                break;
+            case CHAT:
+                g.drawRoundRect(3, 4, 18, 13, 5, 5);
+                g.drawLine(8, 17, 8, 21);
+                g.drawLine(8, 21, 13, 17);
+                break;
+            case BOOK:
+                g.drawRect(3, 5, 9, 14);
+                g.drawRect(12, 5, 9, 14);
+                g.drawLine(6, 9, 9, 9);
+                g.drawLine(15, 9, 18, 9);
+                break;
+            case SHIELD:
+                Path2D shield = new Path2D.Double();
+                shield.moveTo(12, 2);
+                shield.lineTo(20, 5);
+                shield.lineTo(20, 11);
+                shield.quadTo(19, 18, 12, 22);
+                shield.quadTo(5, 18, 4, 11);
+                shield.lineTo(4, 5);
+                shield.closePath();
+                g.draw(shield);
+                g.drawLine(8, 12, 11, 15);
+                g.drawLine(11, 15, 16, 9);
+                break;
+            case GEAR:
+                g.drawLine(3, 6, 21, 6);
+                g.drawLine(3, 12, 21, 12);
+                g.drawLine(3, 18, 21, 18);
+                g.fillOval(13, 4, 5, 5);
+                g.fillOval(6, 10, 5, 5);
+                g.fillOval(13, 16, 5, 5);
+                break;
+            case DATABASE:
+                g.drawOval(4, 2, 16, 6);
+                g.drawLine(4, 5, 4, 19);
+                g.drawLine(20, 5, 20, 19);
+                g.drawArc(4, 9, 16, 6, 180, 180);
+                g.drawArc(4, 16, 16, 6, 180, 180);
+                break;
+            case EYE:
+                g.drawArc(2, 5, 20, 16, 25, 130);
+                g.drawArc(2, 3, 20, 16, 205, 130);
+                g.drawOval(9, 9, 6, 6);
                 break;
             case PIN:
                 g.drawArc(5, 2, 14, 14, -30, 240);

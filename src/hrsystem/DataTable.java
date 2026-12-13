@@ -5,8 +5,6 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -23,7 +21,6 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
-import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
@@ -119,15 +116,12 @@ public class DataTable<T> extends CardPanel {
             toolbar.add(filterBar, BorderLayout.EAST);
             add(toolbar, BorderLayout.NORTH);
         }
-        table.getTableHeader().addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                int column = table.columnAtPoint(e.getPoint());
-                if (column >= 0 && sorters.get(column) != null) {
-                    ascending = column == sortColumn ? !ascending : true;
-                    sortColumn = column;
-                    apply();
-                }
+        EasyClick.onEvery(table.getTableHeader(), e -> {
+            int column = table.columnAtPoint(e.getPoint());
+            if (column >= 0 && sorters.get(column) != null) {
+                ascending = column == sortColumn ? !ascending : true;
+                sortColumn = column;
+                apply();
             }
         });
         JScrollPane scroll = new JScrollPane(table);
@@ -264,7 +258,7 @@ public class DataTable<T> extends CardPanel {
     public JButton addFooterButton(String text, int icon, Runnable action) {
         JButton b = UITheme.button(text, UITheme.ButtonStyle.OUTLINE);
         b.setIcon(SidebarIcon.of(icon, UITheme.TEXT, 16));
-        b.setPreferredSize(new Dimension(b.getPreferredSize().width + 10, 38));
+        b.setPreferredSize(new Dimension(b.getPreferredSize().width + 10, 44));
         b.addActionListener(e -> action.run());
         footerActions.add(b);
         return b;
@@ -272,21 +266,12 @@ public class DataTable<T> extends CardPanel {
 
     /**
      * Name: onClick
-     * Purpose: Sets the action for a click on a row.
+     * Purpose: Sets the action for a click (or Enter) on a row.
      *
      * @param action the action
      */
     public void onClick(Consumer<T> action) {
-        table.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                int row = table.rowAtPoint(e.getPoint());
-                if (row >= 0 && SwingUtilities.isLeftMouseButton(e)
-                        && table.getSelectedRowCount() <= 1) {
-                    action.accept(visible.get(row));
-                }
-            }
-        });
+        table.onOpen(row -> action.accept(visible.get(row)));
     }
 
     /**
@@ -298,7 +283,6 @@ public class DataTable<T> extends CardPanel {
     public void setMultiSelect(boolean multi) {
         table.setSelectionMode(multi ? ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
                 : ListSelectionModel.SINGLE_SELECTION);
-        table.setFocusable(multi);
     }
 
     /**

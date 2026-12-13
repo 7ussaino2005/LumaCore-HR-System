@@ -207,6 +207,7 @@ public class EmployeeFormDialog extends ModalDialog {
         save.addActionListener(e -> save());
         addFooterButton(cancel);
         addFooterButton(save);
+        saveWithKeyboard(save);
         getBody().setBorder(BorderFactory.createEmptyBorder(22, 28, 8, 28));
     }
 
@@ -224,6 +225,11 @@ public class EmployeeFormDialog extends ModalDialog {
         addressArea.setText(source.getAddress());
         departmentCombo.setSelectedItem(system.getDepartmentOf(source));
         payLevelCombo.setSelectedItem(source.getPayLevel());
+        if (!PageAccess.maySeePay(system, source)) {
+            // the level is kept, but neither shown nor changeable
+            payLevelCombo.setRenderer(new RestrictedRenderer());
+        }
+        payLevelCombo.setEnabled(system.can(UserAccount.Permission.VIEW_SALARY));
         EmployeeProfile p = source.getProfile();
         String nat = Nationalities.normalise(p.getCountryOfNationality());
         if (nat.isEmpty() && p.getNationality() == HrTypes.Nationality.BAHRAINI) {
@@ -454,6 +460,27 @@ public class EmployeeFormDialog extends ModalDialog {
      */
     public Employee getResult() {
         return result;
+    }
+
+    /**
+     * Name: RestrictedRenderer
+     * Purpose: Hides the pay level from users without the salary permission.
+     */
+    @SuppressWarnings("rawtypes")
+    private static final class RestrictedRenderer extends javax.swing.plaf.basic.BasicComboBoxRenderer {
+
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public java.awt.Component getListCellRendererComponent(javax.swing.JList list,
+                Object value, int index, boolean isSelected, boolean cellHasFocus) {
+            super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+            setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+            setText("Restricted - salary permission needed");
+            setForeground(UITheme.TEXT_MUTED);
+            setOpaque(false);
+            return this;
+        }
     }
 
     /**

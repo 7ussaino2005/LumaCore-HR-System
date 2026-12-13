@@ -57,8 +57,8 @@ public class FleetPanel extends PagePanel {
         table.addFilter("All Types", Arrays.asList(FleetItem.Kind.values()), (i, k) -> i.getKind() == k);
         table.addFilter("All Statuses", Arrays.asList(FleetItem.Status.values()), (i, s) -> i.getStatus() == s);
         table.onClick(this::openItem);
-        table.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
-                "Fleet", table.exportRows()));
+        gate(table.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
+                "Fleet", table.exportRows())), UserAccount.Permission.EXPORT);
         getContent().add(table, BorderLayout.CENTER);
     }
 

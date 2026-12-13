@@ -39,6 +39,7 @@ public class FormDialog extends ModalDialog {
 
     private final Map<String, JComponent> fields = new LinkedHashMap<>();
     private final Map<String, String> labels = new LinkedHashMap<>();
+    private final Map<String, javax.swing.JLabel> shownLabels = new LinkedHashMap<>();
     private final Map<String, DatePicker> pickers = new LinkedHashMap<>();
     private final JLabel errorLabel = UITheme.errorLabel();
     private int row;
@@ -59,6 +60,19 @@ public class FormDialog extends ModalDialog {
                 title, width);
     }
 
+    /**
+     * Name: setLabel
+     * Purpose: Changes the text above a field while the form is open.
+     *
+     * @param key field key
+     * @param text the new text
+     * @param color the colour
+     */
+    void setLabel(String key, String text, java.awt.Color color) {
+        shownLabels.get(key).setText(text);
+        shownLabels.get(key).setForeground(color);
+    }
+
     private void place(String key, String label, JComponent field, boolean wide) {
         fields.put(key, field);
         labels.put(key, label);
@@ -67,7 +81,10 @@ public class FormDialog extends ModalDialog {
             column = 0;
         }
         int span = wide ? 2 : 1;
-        addCell(fieldLabel(label), column, row, span, row == 0 ? 0 : 14);
+        javax.swing.JLabel text = fieldLabel(label);
+        shownLabels.put(key, text);
+        text.setLabelFor(field);
+        addCell(text, column, row, span, row == 0 ? 0 : 14);
         addCell(field, column, row + 1, span, 6);
         if (wide || column == 1) {
             column = 0;
@@ -111,12 +128,12 @@ public class FormDialog extends ModalDialog {
             column = 0;
         }
         JLabel label = new JLabel("<html><div style='width:" + (getMinimumSize().width - 90)
-                + "px;color:#4B5563'>" + escape(text) + "</div></html>");
+                + "px;color:" + UITheme.html(UITheme.TEXT) + "'>" + escape(text) + "</div></html>");
         label.setFont(UITheme.font(Font.PLAIN, 13));
         label.setIcon(SidebarIcon.of(SidebarIcon.ALERT, UITheme.PRIMARY, 16));
         label.setIconTextGap(10);
         label.setOpaque(true);
-        label.setBackground(new Color(239, 246, 255));
+        label.setBackground(UITheme.INFO_SOFT);
         label.setBorder(javax.swing.BorderFactory.createEmptyBorder(10, 12, 10, 12));
         addRow(label, row, 14);
         row++;
@@ -508,6 +525,7 @@ public class FormDialog extends ModalDialog {
         save.addActionListener(e -> save());
         addFooterButton(cancel);
         addFooterButton(save);
+        saveWithKeyboard(save);
         getRootPane().setDefaultButton(save);
         return this;
     }

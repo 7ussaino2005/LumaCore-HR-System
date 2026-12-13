@@ -185,6 +185,11 @@ public class ComplaintManager {
      * @return true if allowed
      */
     public boolean mayView(Complaint c) {
+        UserAccount admin = system.getPreviewer();
+        if (admin != null && !mayManage(c, admin)) {
+            // a preview never shows a case the administrator could not open
+            return false;
+        }
         return isComplainant(c) || mayManage(c) || isInvestigator(c);
     }
 
@@ -739,6 +744,58 @@ public class ComplaintManager {
     }
 
     /**
+     * Name: requestMoreTime
+     * Purpose: The investigator asks for a later deadline with a reason.
+     * Only a case manager can decide it.
+     *
+     * @param c the complaint
+     * @param due the wanted deadline
+     * @param reason why more time is needed
+     */
+    public void requestMoreTime(Complaint c, LocalDate due, String reason) {
+        requireInvestigatorOrManager(c);
+        if (c.getInvestigationDue() == null || c.getStatus().compareTo(Complaint.Status.INVESTIGATION_COMPLETED) >= 0) {
+            throw new IllegalStateException("This case has no open investigation.");
+        }
+        if (due == null || !due.isAfter(c.getInvestigationDue()) || due.isBefore(HrDates.today())) {
+            throw new IllegalArgumentException("Choose a date after the present deadline.");
+        }
+        if (HrRecords.optional(reason).length() < 10) {
+            throw new IllegalArgumentException("Explain in at least 10 characters why more time is needed.");
+        }
+        c.requestDue(due, reason.trim());
+        c.log(userName(), "More time requested until " + HrDates.format(due) + ": " + reason.trim());
+        system.audit("REQUEST", c.getReference(), "More time requested until " + HrDates.format(due));
+    }
+
+    /**
+     * Name: decideMoreTime
+     * Purpose: Approves or refuses the later deadline.
+     *
+     * @param c the complaint
+     * @param approve true to move the deadline
+     * @param note explanation
+     */
+    public void decideMoreTime(Complaint c, boolean approve, String note) {
+        requireManage(c);
+        if (c.getRequestedDue() == null) {
+            throw new IllegalStateException("No extra time was requested.");
+        }
+        if (isInvestigator(c)) {
+            throw new SecurityException("Another case manager must decide your own request.");
+        }
+        LocalDate due = c.getRequestedDue();
+        if (approve) {
+            c.setInvestigationDue(due);
+        }
+        c.requestDue(null, null);
+        c.log(userName(), (approve ? "Deadline moved to " : "Deadline not moved to ") + HrDates.format(due)
+                + (HrRecords.optional(note).isEmpty() ? "" : ": " + note.trim()));
+        system.audit("DECISION", c.getReference(), (approve ? "More time approved until " : "More time refused: ")
+                + HrDates.format(due));
+    }
+
+    /**
      * Name: setInvestigationStatus
      * Purpose: Moves an investigation between "in progress" and the
      * waiting statuses.
@@ -993,7 +1050,7 @@ public class ComplaintManager {
         List<String> out = new ArrayList<>();
         LocalDate today = HrDates.today();
         for (Complaint c : system.getComplaintsUnfiltered()) {
-            if (!c.getStatus().isOpen() || !(mayManage(c) || isInvestigator(c))) {
+            if (!c.getStatus().isOpen() || !mayView(c) || !(mayManage(c) || isInvestigator(c))) {
                 continue;
             }
             if (c.getStatus() == Complaint.Status.SUBMITTED && c.getSubmittedAt() != null
@@ -1011,6 +1068,9 @@ public class ComplaintManager {
                 if (!t.isDone() && t.getDue().isBefore(today)) {
                     out.add("OVERDUE|" + c.getReference() + " task overdue since " + HrDates.format(t.getDue()));
                 }
+            }
+            if (c.getRequestedDue() != null && mayManage(c) && !isInvestigator(c)) {
+                out.add("WAIT|" + c.getReference() + " investigator asks for more time");
             }
             if (c.getStatus() == Complaint.Status.PENDING_DECISION && mayManage(c)) {
                 out.add("WAIT|" + c.getReference() + " investigation complete - decision needed");

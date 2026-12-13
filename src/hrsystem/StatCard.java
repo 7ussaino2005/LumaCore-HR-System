@@ -54,15 +54,11 @@ public class StatCard extends CardPanel {
         if (action != null) {
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             setToolTipText("Click to open " + caption.toLowerCase());
+            EasyClick.on(this, e -> action.run());
             addMouseListener(new MouseAdapter() {
                 @Override
-                public void mouseClicked(MouseEvent e) {
-                    action.run();
-                }
-
-                @Override
                 public void mouseEntered(MouseEvent e) {
-                    setFill(Badges.soft(StatCard.this.accent, 0.95));
+                    setFill(UITheme.isDark() ? UITheme.ROW_HOVER : Badges.soft(StatCard.this.accent, 0.95));
                 }
 
                 @Override
@@ -71,6 +67,24 @@ public class StatCard extends CardPanel {
                 }
             });
         }
+    }
+
+    /**
+     * Name: doLayout
+     * Purpose: Makes a long figure smaller in a narrow window, so an amount
+     * is never cut off.
+     */
+    @Override
+    public void doLayout() {
+        int room = getWidth() - getInsets().left - getInsets().right - 60; // icon and gap
+        int size = 26;
+        while (size > 13 && getFontMetrics(UITheme.font(Font.BOLD, size)).stringWidth(value.getText()) > room) {
+            size--;
+        }
+        if (value.getFont().getSize() != size) {
+            value.setFont(UITheme.font(Font.BOLD, size));
+        }
+        super.doLayout();
     }
 
     /**

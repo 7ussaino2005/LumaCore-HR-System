@@ -83,6 +83,10 @@ public final class Exporter {
      * @return the chosen file, or null if cancelled
      */
     public static File chooseFile(Component parent, String name, String extension) {
+        if (PreviewMode.isActive()) {
+            AppDialog.showError(parent, "Export", PreviewMode.MESSAGE);
+            return null;
+        }
         JFileChooser chooser = new JFileChooser();
         chooser.setDialogTitle("Save " + extension.toUpperCase() + " file");
         chooser.setSelectedFile(new File(name.replaceAll("[\\\\/:*?\"<>|]", "-") + "." + extension));
@@ -143,6 +147,20 @@ public final class Exporter {
             AppDialog.showError(parent, "Export", "You do not have permission to export data.");
             return;
         }
+        exportOwnPdf(parent, system, name, pdf);
+    }
+
+    /**
+     * Name: exportOwnPdf
+     * Purpose: Saves a PDF about the signed-in user, such as their own
+     * payslip. The export permission is not needed for your own document.
+     *
+     * @param parent parent component
+     * @param system the system (for the audit log)
+     * @param name suggested name
+     * @param pdf the document
+     */
+    static void exportOwnPdf(Component parent, HrSystem system, String name, Pdf pdf) {
         File f = chooseFile(parent, name, "pdf");
         if (f == null) {
             return;

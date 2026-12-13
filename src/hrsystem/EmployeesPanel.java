@@ -5,8 +5,6 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -79,7 +77,7 @@ public class EmployeesPanel extends PagePanel {
         JButton add = actionButton("Add Employee", SidebarIcon.PLUS,
                 UITheme.ButtonStyle.PRIMARY);
         add.addActionListener(e -> addEmployee());
-        addAction(add);
+        addAction(gate(add, UserAccount.Permission.ADD_EMPLOYEES));
 
         CardPanel card = new CardPanel(new BorderLayout());
 
@@ -127,24 +125,13 @@ public class EmployeesPanel extends PagePanel {
         table.getColumnModel().getColumn(2).setPreferredWidth(230);
         table.getColumnModel().getColumn(3).setPreferredWidth(170);
         table.getColumnModel().getColumn(4).setPreferredWidth(160);
-        table.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                int row = table.rowAtPoint(e.getPoint());
-                if (row >= 0 && SwingUtilities.isLeftMouseButton(e)) {
-                    getNavigator().showEmployeeDetails(model.getEmployee(row));
-                }
-            }
-        });
-        table.getTableHeader().addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                int column = table.columnAtPoint(e.getPoint());
-                if (column >= 0) {
-                    ascending = column == sortColumn ? !ascending : true;
-                    sortColumn = column;
-                    applyFilter(false);
-                }
+        table.onOpen(row -> getNavigator().showEmployeeDetails(model.getEmployee(row)));
+        EasyClick.onEvery(table.getTableHeader(), e -> {
+            int column = table.columnAtPoint(e.getPoint());
+            if (column >= 0) {
+                ascending = column == sortColumn ? !ascending : true;
+                sortColumn = column;
+                applyFilter(false);
             }
         });
         table.getTableHeader().setToolTipText("Click a column title to sort");
@@ -175,11 +162,11 @@ public class EmployeesPanel extends PagePanel {
         updatingFilter = true;
         departmentFilter.removeAllItems();
         departmentFilter.addItem(null);
-        for (Department department : getSystem().getDepartments()) {
+        for (Department department : getSystem().getDepartmentsInScope()) {
             departmentFilter.addItem(department);
         }
         departmentFilter.setSelectedItem(
-                getSystem().getDepartments().contains(selected) ? selected : null);
+                getSystem().getDepartmentsInScope().contains(selected) ? selected : null);
         updatingFilter = false;
         applyFilter(false);
     }
@@ -195,6 +182,9 @@ public class EmployeesPanel extends PagePanel {
         HrSystem system = getSystem();
         matches = system.searchEmployees(searchField.getText(),
                 (Department) departmentFilter.getSelectedItem());
+        if (system.isDepartmentScoped()) {
+            matches.removeIf(e -> !system.isInScope(e.getEmployeeId()));
+        }
         Comparator<Employee> order;
         switch (sortColumn) {
             case 0:
@@ -210,7 +200,8 @@ public class EmployeesPanel extends PagePanel {
                 order = Comparator.comparing((Employee e) -> nationalityText(e));
                 break;
             case 4:
-                order = Comparator.comparingInt(Employee::getPayLevel);
+                order = can(UserAccount.Permission.VIEW_SALARY) ? Comparator.comparingInt(Employee::getPayLevel)
+                        : Comparator.comparingInt(Employee::getEmployeeId);
                 break;
             case 1:
             default:
@@ -325,7 +316,8 @@ public class EmployeesPanel extends PagePanel {
         switch (column) {
             case 0:
                 return StyledTable.textCell(table, row,
-                        new AvatarIcon(employee.getInitials(), 46),
+                        AvatarPainter.of(getSystem().findAccountOf(employee.getEmployeeId()),
+                                employee.getFullName(), 46),
                         employee.getFullName(), employee.getAddress(), UITheme.TEXT);
             case 1:
                 return StyledTable.textCell(table, row, null,
@@ -353,8 +345,10 @@ public class EmployeesPanel extends PagePanel {
                         : group == HrTypes.Nationality.GCC ? Badges.TEAL : Badges.GREY));
             default:
                 return StyledTable.textCell(table, row, null,
-                        PayScale.formatAmount(employee.getAnnualPay()),
-                        "Level " + employee.getPayLevel(), UITheme.TEXT_MUTED);
+                        PageAccess.maySeePay(getSystem(), employee)
+                        ? PayScale.formatAmount(employee.getAnnualPay()) : "Restricted",
+                        PageAccess.maySeePay(getSystem(), employee)
+                        ? "Level " + employee.getPayLevel() : "Confidential", UITheme.TEXT_MUTED);
         }
     }
 

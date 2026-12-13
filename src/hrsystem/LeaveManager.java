@@ -447,8 +447,7 @@ public class LeaveManager {
         system.require(UserAccount.Permission.APPROVE_LEAVE);
         system.requireScope(request.getEmployeeId());
         UserAccount user = system.getCurrentUser();
-        if (user != null && user.getEmployeeId() == request.getEmployeeId()
-                && user.getRole() != HrTypes.Role.ADMIN) {
+        if (user != null && user.getEmployeeId() == request.getEmployeeId()) {
             throw new SecurityException("You cannot approve or reject your own leave request.");
         }
         Employee employee = system.findEmployeeOrThrow(request.getEmployeeId());
@@ -495,26 +494,28 @@ public class LeaveManager {
      */
     private void requireSelfOr(int employeeId, UserAccount.Permission permission) {
         UserAccount user = system.getCurrentUser();
-        if (user != null && user.getRole() == HrTypes.Role.EMPLOYEE) {
-            if (user.getEmployeeId() != employeeId) {
-                system.audit("DENIED", "EMP-" + employeeId, "Self-service user acted on another employee");
-                throw new SecurityException("You can only manage your own leave.");
-            }
+        if (user != null && user.getEmployeeId() > 0 && user.getEmployeeId() == employeeId) {
             return;
         }
+        if (user != null && user.getRole() == HrTypes.Role.EMPLOYEE && !user.can(permission)) {
+            system.audit("DENIED", "EMP-" + employeeId, "Self-service user acted on another employee");
+            throw new SecurityException("You can only manage your own leave.");
+        }
         system.require(permission);
+        system.requireScope(employeeId);
     }
 
     /**
      * Name: getPending
-     * Purpose: Returns every pending request, oldest first.
+     * Purpose: Returns the pending requests the user may see, oldest first.
      *
      * @return pending requests
      */
     public List<LeaveRequest> getPending() {
         List<LeaveRequest> result = new ArrayList<>();
         for (LeaveRequest r : system.getLeaveRequests()) {
-            if (r.getStatus() == HrTypes.ApprovalStatus.PENDING) {
+            if (r.getStatus() == HrTypes.ApprovalStatus.PENDING
+                    && system.isInScope(r.getEmployeeId())) {
                 result.add(r);
             }
         }

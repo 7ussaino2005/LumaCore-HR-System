@@ -278,6 +278,59 @@ public class CompanySettings implements Serializable {
         this.signatureImage = clean(signatureImage);
     }
 
+    /** Shortest password, wrong attempts and lock time (0 = standard, before version 6). */
+    private int minPassword;
+    private int maxAttempts;
+    private int lockMinutes;
+
+    /** @return shortest allowed password */
+    public int getMinPassword() {
+        return minPassword < 8 ? 8 : minPassword;
+    }
+
+    /**
+     * Name: checkPassword
+     * Purpose: Checks a new password against the rules of the company.
+     *
+     * @param password the password
+     * @return an error message, or null if it is acceptable
+     */
+    public String checkPassword(String password) {
+        if (password == null || password.length() < getMinPassword()) {
+            return "The password must have at least " + getMinPassword() + " characters.";
+        }
+        return UserAccount.checkPasswordStrength(password);
+    }
+
+    /** @return wrong passwords before an account locks */
+    public int getMaxAttempts() {
+        return maxAttempts < 3 ? 5 : maxAttempts;
+    }
+
+    /** @return minutes an account stays locked */
+    public int getLockMinutes() {
+        return lockMinutes < 5 ? 15 : lockMinutes;
+    }
+
+    /**
+     * Name: setSecurity
+     * Purpose: Saves the sign-in rules. They can be made stricter, but not
+     * weaker than the safe minimum.
+     *
+     * @param min shortest password, 8 to 32
+     * @param attempts wrong passwords, 3 to 10
+     * @param minutes lock time, 5 to 240
+     */
+    public void setSecurity(int min, int attempts, int minutes) {
+        if (min < 8 || min > 32 || attempts < 3 || attempts > 10 || minutes < 5 || minutes > 240) {
+            throw new IllegalArgumentException("Allowed: password 8 - 32 characters, 3 - 10 attempts, "
+                    + "lock time 5 - 240 minutes.");
+        }
+        minPassword = min;
+        maxAttempts = attempts;
+        lockMinutes = minutes;
+    }
+
     public int getSessionTimeoutMinutes() {
         return sessionTimeoutMinutes;
     }

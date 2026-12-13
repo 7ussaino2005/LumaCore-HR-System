@@ -64,10 +64,14 @@ public class PayrollRunPanel extends PagePanel {
                 : StyledTable.badgeCell(t, r, Badges.of(s.getNotes().size() + " note(s)", Badges.BLUE)),
                 null, s -> String.join(" | ", s.getNotes()));
         slips.onClick(this::openSlip);
-        slips.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
-                "Payroll " + month, slips.exportRows()));
-        slips.addFooterButton("Payroll PDF", SidebarIcon.FILE, this::exportPdf);
-        slips.addFooterButton("WPS File", SidebarIcon.FILE, this::exportWps);
+        gate(slips.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
+                "Payroll " + month, slips.exportRows())), UserAccount.Permission.EXPORT);
+        gate(slips.addFooterButton("Payroll PDF", SidebarIcon.FILE, this::exportPdf), UserAccount.Permission.EXPORT);
+        gate(slips.addFooterButton("Compare With Last Month", SidebarIcon.SEARCH, this::compare),
+                UserAccount.Permission.VIEW_SALARY);
+        gate(slips.addFooterButton("Salary Advance", SidebarIcon.PLUS, () -> EmployeeRecordPanel.advance(this,
+                getNavigator(), null)), UserAccount.Permission.MANAGE_PAYROLL);
+        gate(slips.addFooterButton("WPS File", SidebarIcon.FILE, this::exportWps), UserAccount.Permission.EXPORT);
 
         JPanel top = new JPanel(new BorderLayout(0, 14));
         top.setOpaque(false);
@@ -107,12 +111,67 @@ public class PayrollRunPanel extends PagePanel {
         getContent().add(page, BorderLayout.CENTER);
     }
 
+    /** Lists every employee whose net pay is different from the month before. */
+    private void compare() {
+        List<String> lines = new ArrayList<>(changes(pm(), getSystem(), month));
+        new DocumentTextDialog(this, "Compared With " + month.minusMonths(1), lines.isEmpty()
+                ? "No differences were found." : String.join("\n", lines)).open();
+    }
+
+    /**
+     * Name: changes
+     * Purpose: Compares the net pay of a month with the month before.
+     *
+     * @param pm the payroll manager
+     * @param system the HR system
+     * @param month the month
+     * @return one line for every difference, largest first
+     */
+    static List<String> changes(PayrollManager pm, HrSystem system, YearMonth month) {
+        java.util.Map<Integer, Payslip> before = new java.util.HashMap<>();
+        for (Payslip s : slipsOf(pm, month.minusMonths(1))) {
+            before.put(s.getEmployeeId(), s);
+        }
+        List<String[]> rows = new ArrayList<>();
+        for (Payslip s : slipsOf(pm, month)) {
+            Payslip old = before.remove(s.getEmployeeId());
+            double diff = s.getNet() - (old == null ? 0 : old.getNet());
+            if (system.isInScope(s.getEmployeeId()) && Math.abs(diff) >= 0.001) {
+                rows.add(new String[] {String.valueOf(Math.abs(diff)), s.getEmployeeName() + ": " + (old == null
+                        ? "new on the payroll, BD " + money(s.getNet()) : "BD " + money(old.getNet()) + " -> BD "
+                        + money(s.getNet()) + "  (" + (diff > 0 ? "+" : "-") + money(Math.abs(diff)) + ")")});
+            }
+        }
+        for (Payslip s : before.values()) {
+            if (system.isInScope(s.getEmployeeId())) {
+                rows.add(new String[] {String.valueOf(s.getNet()), s.getEmployeeName() + ": no longer on the payroll, was BD "
+                        + money(s.getNet())});
+            }
+        }
+        rows.sort((a, b) -> Double.compare(Double.parseDouble(b[0]), Double.parseDouble(a[0])));
+        List<String> lines = new ArrayList<>();
+        for (String[] r : rows) {
+            lines.add(r[1]);
+        }
+        return lines;
+    }
+
+    private static List<Payslip> slipsOf(PayrollManager pm, YearMonth month) {
+        PayrollRun run = pm.findRun(month);
+        return run == null ? pm.preview(month) : run.getPayslips();
+    }
+
     private static String money(double v) {
         return String.format("%,.3f", v);
     }
 
     private PayrollManager pm() {
         return new PayrollManager(getSystem());
+    }
+
+    @Override
+    protected boolean isSelfService() {
+        return PageAccess.isPersonal(getSystem(), "payroll");
     }
 
     @Override
@@ -135,22 +194,23 @@ public class PayrollRunPanel extends PagePanel {
         if (run == null) {
             rows = pm().preview(month);
             statusLabel.setIcon(null);
-            statusLabel.setText("<html><span style='color:#92400E'>Not prepared - preview of calculated pay</span></html>");
+            statusLabel.setText("<html><span>Not prepared - preview of calculated pay</span></html>");
             if (can(UserAccount.Permission.MANAGE_PAYROLL)) {
                 addButton("Prepare Payroll", UITheme.ButtonStyle.PRIMARY, () -> run("Prepare Payroll", () -> pm().run(month)));
             }
         } else {
-            rows = run.getPayslips();
+            rows = new ArrayList<>(run.getPayslips());
             statusLabel.setText("<html>&nbsp;&nbsp;<b>" + run.getStatus().getLabel() + "</b> &nbsp;•&nbsp; prepared by "
                     + ModalDialog.escape(run.getCreatedBy()) + (run.getApprovedBy() == null ? ""
                     : " &nbsp;•&nbsp; approved by " + ModalDialog.escape(run.getApprovedBy()))
                     + (run.getPaidDate() == null ? " &nbsp;•&nbsp; WPS due " + HrDates.format(run.getWpsDueDate())
                     : " &nbsp;•&nbsp; paid " + HrDates.format(run.getPaidDate())) + "</html>");
             statusLabel.setForeground(run.getStatus() == HrTypes.PayrollStatus.PAID ? UITheme.SUCCESS_TEXT
-                    : run.getStatus() == HrTypes.PayrollStatus.APPROVED ? UITheme.PRIMARY : new Color(146, 64, 14));
+                    : run.getStatus() == HrTypes.PayrollStatus.APPROVED ? UITheme.PRIMARY : UITheme.WARNING);
             statusLabel.setFont(UITheme.font(Font.PLAIN, 13));
-            if (can(UserAccount.Permission.MANAGE_PAYROLL)) {
-                if (run.getStatus() == HrTypes.PayrollStatus.DRAFT) {
+            boolean manage = can(UserAccount.Permission.MANAGE_PAYROLL);
+            if (run.getStatus() == HrTypes.PayrollStatus.DRAFT) {
+                if (manage) {
                     addButton("Delete Draft", UITheme.ButtonStyle.SECONDARY, () -> {
                         if (AppDialog.confirm(this, "Delete Draft", "Delete the draft payroll for " + month + "?",
                                 "Delete", true, null, null)) {
@@ -158,6 +218,8 @@ public class PayrollRunPanel extends PagePanel {
                         }
                     });
                     addButton("Recalculate", UITheme.ButtonStyle.SECONDARY, () -> run("Recalculate", () -> pm().run(month)));
+                }
+                if (can(UserAccount.Permission.APPROVE_PAYROLL)) {
                     addButton("Approve", UITheme.ButtonStyle.PRIMARY, () -> {
                         if (AppDialog.confirm(this, "Approve Payroll", "Approve and lock the payroll for " + month
                                 + "?\nNet total: BD " + money(run.getTotalNet()) + "\nLoan repayments will be recorded.",
@@ -165,11 +227,14 @@ public class PayrollRunPanel extends PagePanel {
                             run("Approve Payroll", () -> pm().approve(run));
                         }
                     });
-                } else if (run.getStatus() == HrTypes.PayrollStatus.APPROVED) {
-                    addButton("Mark as Paid", UITheme.ButtonStyle.PRIMARY, () -> markPaid(run));
                 }
+            } else if (manage && run.getStatus() == HrTypes.PayrollStatus.APPROVED) {
+                addButton("Mark as Paid", UITheme.ButtonStyle.PRIMARY, () -> markPaid(run));
             }
         }
+        // department-limited users see only their own department
+        rows = new ArrayList<>(rows);
+        rows.removeIf(s -> !getSystem().isInScope(s.getEmployeeId()));
         double g = 0;
         double d = 0;
         double n = 0;
@@ -245,6 +310,10 @@ public class PayrollRunPanel extends PagePanel {
         if ("Export payslip PDF".equals(choice)) {
             Exporter.Pdf pdf = new Exporter.Pdf("Payslip " + month, false);
             pdf.heading("Payslip - " + month).paragraph(text);
+            if (isSelfService()) {
+                Exporter.exportOwnPdf(this, getSystem(), "Payslip " + s.getEmployeeName() + " " + month, pdf);
+                return;
+            }
             Exporter.exportPdf(this, getSystem(), "Payslip " + s.getEmployeeName() + " " + month, pdf);
         } else if ("Set bonus".equals(choice)) {
             FormDialog f = new FormDialog(this, "Bonus - " + s.getEmployeeName(), 460);

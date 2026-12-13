@@ -7,7 +7,6 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import javax.swing.JButton;
-import javax.swing.JTabbedPane;
 
 /**
  * Name: DocumentsPanel
@@ -52,10 +51,10 @@ public class DocumentsPanel extends PagePanel {
         super(navigator, "Documents & Contract Expiry");
         JButton alerts = actionButton("Alert Settings", SidebarIcon.ALERT, UITheme.ButtonStyle.SECONDARY);
         alerts.addActionListener(e -> alertSettings());
-        addAction(alerts);
+        addAction(gate(alerts, UserAccount.Permission.MANAGE_POLICIES));
         JButton add = actionButton("Add Document", SidebarIcon.PLUS, UITheme.ButtonStyle.PRIMARY);
         add.addActionListener(e -> addDocument(null));
-        addAction(add);
+        addAction(gate(add, UserAccount.Permission.MANAGE_RECORDS));
 
         documents.setNoun("documents").setSearch(r -> r.employee.getFullName() + " " + r.document.getType().getLabel()
                 + " " + r.document.getNumber());
@@ -87,8 +86,8 @@ public class DocumentsPanel extends PagePanel {
                     }
                 });
         documents.onClick(this::documentActions);
-        documents.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
-                "Document expiry", documents.exportRows()));
+        gate(documents.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
+                "Document expiry", documents.exportRows())), UserAccount.Permission.EXPORT);
 
         contracts.setNoun("contracts").setSearch(e -> e.getFullName() + " " + e.getFormattedId());
         contracts.textColumn("Employee", 220, Employee::getFullName, Employee::getFormattedId,
@@ -122,11 +121,10 @@ public class DocumentsPanel extends PagePanel {
                     }
                 });
         contracts.onClick(e -> getNavigator().showEmployeeProfile(e, "Contract"));
-        contracts.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
-                "Contracts", contracts.exportRows()));
+        gate(contracts.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
+                "Contracts", contracts.exportRows())), UserAccount.Permission.EXPORT);
 
-        JTabbedPane tabs = new JTabbedPane();
-        tabs.setFont(UITheme.font(Font.BOLD, 14));
+        FlatTabs tabs = new FlatTabs();
         tabs.addTab("Documents", documents);
         tabs.addTab("Contracts & Probation", contracts);
         getContent().add(tabs, BorderLayout.CENTER);
@@ -140,7 +138,7 @@ public class DocumentsPanel extends PagePanel {
     public void refresh() {
         List<Row> rows = new ArrayList<>();
         List<Employee> employed = new ArrayList<>();
-        for (Employee e : getSystem().getEmployees()) {
+        for (Employee e : getSystem().getEmployeesInScope()) {
             if (!e.getStatus().isEmployed()) {
                 continue;
             }
@@ -169,7 +167,7 @@ public class DocumentsPanel extends PagePanel {
      */
     void addDocument(Employee employee) {
         List<Employee> people = new ArrayList<>();
-        for (Employee e : getSystem().getEmployees()) {
+        for (Employee e : getSystem().getEmployeesInScope()) {
             if (e.getStatus().isEmployed()) {
                 people.add(e);
             }

@@ -11,14 +11,21 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.function.IntConsumer;
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTable;
+import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingUtilities;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableModel;
@@ -63,9 +70,9 @@ public class StyledTable extends JTable {
         setIntercellSpacing(new Dimension(0, 1));
         setFillsViewportHeight(true);
         setBackground(UITheme.SURFACE);
-        setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         setRowSelectionAllowed(true);
-        setFocusable(false);
+        installKeys();
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         getTableHeader().setReorderingAllowed(false);
         getTableHeader().setResizingAllowed(false);
@@ -97,6 +104,169 @@ public class StyledTable extends JTable {
     }
 
     /**
+     * Name: installKeys
+     * Purpose: Lets the user copy and select rows from the keyboard. The
+     * Tab key keeps moving to the next component, not to the next cell.
+     */
+    private void installKeys() {
+        setFocusTraversalKeys(java.awt.KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS, null);
+        setFocusTraversalKeys(java.awt.KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS, null);
+        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyboardShortcuts.key(KeyEvent.VK_C), "copy");
+        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyboardShortcuts.key(KeyEvent.VK_A), "selectAll");
+        // replaces Swing's own copy, which would copy the record objects
+        // behind the table instead of the text on the screen
+        getActionMap().put("copy", new AbstractAction() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                copySelection();
+            }
+        });
+        setTransferHandler(null);
+    }
+
+    @Override
+    protected void paintComponent(java.awt.Graphics g) {
+        super.paintComponent(g);
+        if (getRowCount() == 0) { // a message instead of a hollow area
+            java.awt.Rectangle r = getVisibleRect();
+            String text = "Nothing to show here yet";
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                    java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2.setFont(UITheme.font(java.awt.Font.PLAIN, 14));
+            g2.setColor(UITheme.TEXT_MUTED);
+            g2.drawString(text, r.x + (r.width - g2.getFontMetrics().stringWidth(text)) / 2, r.y + r.height / 2);
+            g2.dispose();
+        }
+    }
+
+    /**
+     * Name: onOpen
+     * Purpose: Sets what happens when a row is opened with a click or with
+     * the Enter key. A click with Cmd, Ctrl or Shift only selects rows.
+     *
+     * @param action receives the row number
+     */
+    public void onOpen(IntConsumer action) {
+        EasyClick.on(this, e -> {
+            int row = rowAtPoint(e.getPoint());
+            int selecting = InputEvent.CTRL_DOWN_MASK | InputEvent.META_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK;
+            if (row >= 0 && SwingUtilities.isLeftMouseButton(e) && (e.getModifiersEx() & selecting) == 0) {
+                action.accept(row);
+            }
+        });
+        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "open");
+        getActionMap().put("open", new AbstractAction() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (getSelectedRowCount() == 1) {
+                    action.accept(getSelectedRow());
+                }
+            }
+        });
+    }
+
+    /**
+     * Name: cellText
+     * Purpose: Returns the text a cell shows. It is read from the cell as
+     * drawn, so hidden or masked values can never be copied.
+     *
+     * @param row the row
+     * @param column the column
+     * @return the text on one line
+     */
+    String cellText(int row, int column) {
+        StringBuilder out = new StringBuilder();
+        collectText(prepareRenderer(getCellRenderer(row, column), row, column), out);
+        return out.toString().replaceAll("[\\t\\r\\n]+", " ");
+    }
+
+    private static void collectText(Component c, StringBuilder out) {
+        String text = c instanceof JLabel ? ClipboardSupport.plainText(((JLabel) c).getText(), " - ")
+                : c instanceof Badge ? ((Badge) c).text : "";
+        if (text != null && !text.isEmpty()) {
+            out.append(out.length() == 0 ? "" : ", ").append(text);
+        }
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                collectText(child, out);
+            }
+        }
+    }
+
+    /**
+     * Name: selectionText
+     * Purpose: Returns the selected rows with a tab between the columns, so
+     * they can be pasted into Excel. Several rows start with the titles.
+     *
+     * @return the text, empty when nothing is selected
+     */
+    String selectionText() {
+        int[] rows = getSelectedRows();
+        StringBuilder out = new StringBuilder();
+        if (rows.length > 1) {
+            for (int c = 0; c < getColumnCount(); c++) {
+                out.append(c == 0 ? "" : "\t").append(getColumnName(c));
+            }
+        }
+        for (int row : rows) {
+            out.append(out.length() == 0 ? "" : "\n");
+            for (int c = 0; c < getColumnCount(); c++) {
+                out.append(c == 0 ? "" : "\t").append(cellText(row, c));
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * Name: copyRefusal
+     * Purpose: Copying one row is the same as reading it. Copying several
+     * rows takes a list out of the program, so it follows the same rule as
+     * the Export buttons.
+     *
+     * @param system the system, or null if it is not known
+     * @param rows number of rows to copy
+     * @return the reason it is not allowed, or null if it is
+     */
+    static String copyRefusal(HrSystem system, int rows) {
+        if (rows <= 1) {
+            return null;
+        }
+        if (PreviewMode.isActive()) {
+            return PreviewMode.MESSAGE;
+        }
+        return system != null && system.can(UserAccount.Permission.EXPORT) ? null
+                : "You do not have permission to export data, so only one row can be copied at a time.";
+    }
+
+    /**
+     * Name: copySelection
+     * Purpose: Copies the selected rows. Copying several rows is written to
+     * the audit log, like an export.
+     */
+    void copySelection() {
+        int rows = getSelectedRowCount();
+        if (rows == 0) {
+            return;
+        }
+        PagePanel page = (PagePanel) SwingUtilities.getAncestorOfClass(PagePanel.class, this);
+        HrSystem system = page == null ? null : page.getSystem();
+        String refusal = copyRefusal(system, rows);
+        if (refusal != null) {
+            AppDialog.showError(this, "Copy", refusal);
+            return;
+        }
+        ClipboardSupport.copy(selectionText());
+        if (rows > 1) {
+            system.audit("EXPORT", page.getTitleText(), rows + " rows copied to the clipboard");
+        }
+    }
+
+    /**
      * Name: isCellEditable
      * Purpose: Makes every cell read-only.
      *
@@ -112,12 +282,15 @@ public class StyledTable extends JTable {
     /**
      * Name: getRowBackground
      * Purpose: Returns the background colour a cell renderer should use
-     * for a row (highlighted when hovered).
+     * for a row (highlighted when selected or hovered).
      *
      * @param row the row
      * @return the colour
      */
     public Color getRowBackground(int row) {
+        if (isRowSelected(row)) {
+            return UITheme.PRIMARY_SOFT;
+        }
         return row == hoverRow ? UITheme.ROW_HOVER : UITheme.SURFACE;
     }
 
@@ -212,7 +385,7 @@ public class StyledTable extends JTable {
             String main, String secondary, Color mainColor) {
         String html = "<html><div style='color:" + hex(mainColor) + "'><nobr>"
                 + ModalDialog.escape(main) + "</nobr></div>"
-                + (secondary == null ? "" : "<div style='color:#6B7280;margin-top:3px'><nobr>"
+                + (secondary == null ? "" : "<div style='color:" + UITheme.html(UITheme.TEXT_MUTED) + ";margin-top:3px'><nobr>"
                 + ModalDialog.escape(secondary) + "</nobr></div>") + "</html>";
         JLabel label = new JLabel(html, icon, javax.swing.SwingConstants.LEFT);
         label.setFont(UITheme.font(Font.PLAIN, 14));

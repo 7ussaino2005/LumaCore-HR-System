@@ -169,6 +169,9 @@ public final class BackupManager {
      * @throws IOException if the backup cannot be written
      */
     public static File create(Kind kind, String note, String user) throws IOException {
+        if (PreviewMode.isActive()) {
+            throw new IOException(PreviewMode.MESSAGE);
+        }
         LocalDateTime now = HrDates.now();
         File target = AppFiles.unique(folder(), "LumaCore-backup-" + STAMP.format(now) + "-"
                 + kind.name().toLowerCase() + ".zip");
@@ -361,6 +364,9 @@ public final class BackupManager {
      * @throws IOException if the backup is damaged or cannot be restored
      */
     public static File restore(File f, String user) throws IOException {
+        if (PreviewMode.isActive()) {
+            throw new IOException(PreviewMode.MESSAGE);
+        }
         List<String> problems = verify(f);
         if (!problems.isEmpty()) {
             throw new IOException("The backup failed its check, so nothing was restored:\n- "
@@ -441,6 +447,9 @@ public final class BackupManager {
      * @throws IOException if it is not a valid backup
      */
     public static File importFile(File f) throws IOException {
+        if (PreviewMode.isActive()) {
+            throw new IOException(PreviewMode.MESSAGE);
+        }
         List<String> problems = verify(f);
         if (!problems.isEmpty()) {
             throw new IOException("This backup failed its check:\n- " + String.join("\n- ", problems));
@@ -448,6 +457,90 @@ public final class BackupManager {
         File target = AppFiles.unique(folder(), AppFiles.safeName(f.getName().replaceAll("(?i)\\.zip$", "")) + ".zip");
         Files.copy(f.toPath(), target.toPath());
         return target;
+    }
+
+    // ---- Actions of a signed-in user -------------------------------------
+    // The methods above are also used by start-up code, where nobody is
+    // signed in. Every screen uses the methods below, which check the
+    // permission and write the audit entry.
+
+    /**
+     * Name: createFor
+     * Purpose: Makes a manual backup for the signed-in user.
+     *
+     * @param system the HR system
+     * @param note short note
+     * @return the backup
+     * @throws IOException if it cannot be written
+     */
+    static File createFor(HrSystem system, String note) throws IOException {
+        system.require(UserAccount.Permission.MANAGE_BACKUPS);
+        File f = create(Kind.MANUAL, note, system.getCurrentUserName());
+        system.audit("BACKUP", f.getName(), "Manual backup created");
+        return f;
+    }
+
+    /**
+     * Name: importFor
+     * Purpose: Checks and imports a backup for the signed-in user.
+     *
+     * @param system the HR system
+     * @param f the backup
+     * @return the copy
+     * @throws IOException if it is not a valid backup
+     */
+    static File importFor(HrSystem system, File f) throws IOException {
+        system.require(UserAccount.Permission.MANAGE_BACKUPS);
+        File copy = importFile(f);
+        system.audit("BACKUP", copy.getName(), "Backup imported");
+        return copy;
+    }
+
+    /**
+     * Name: exportFor
+     * Purpose: Copies a backup to another place for the signed-in user.
+     *
+     * @param system the HR system
+     * @param f the backup
+     * @param target the new file
+     * @throws IOException if it cannot be copied
+     */
+    static void exportFor(HrSystem system, File f, File target) throws IOException {
+        PreviewMode.requireWritable();
+        system.require(UserAccount.Permission.MANAGE_BACKUPS);
+        Files.copy(f.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        system.audit("BACKUP", f.getName(), "Backup exported");
+    }
+
+    /**
+     * Name: restoreFor
+     * Purpose: Restores a backup for the signed-in user and then adds the
+     * current audit log to the restored data, so a restore cannot be used
+     * to remove traces.
+     *
+     * @param system the HR system that is replaced
+     * @param f the backup
+     * @param data manager of the data file
+     * @return the safety backup
+     * @throws IOException if the restore fails
+     */
+    static File restoreFor(HrSystem system, File f, DataManager data) throws IOException {
+        system.require(UserAccount.Permission.MANAGE_BACKUPS);
+        system.audit("RESTORE", f.getName(), "Restore started");
+        data.saveSystem(system);
+        File safety = restore(f, system.getCurrentUserName());
+        HrSystem restored = data.loadSystem();
+        if (restored == null) {
+            throw new IOException("The restored data could not be loaded. The previous data is in "
+                    + (safety == null ? "the backups folder." : safety.getName() + "."));
+        }
+        int kept = restored.keepAuditOf(system);
+        restored.audit("RESTORE", f.getName(), "Data restored by " + system.getCurrentUserName() + ", " + kept
+                + " newer audit entries kept");
+        if (!data.saveSystem(restored)) {
+            throw new IOException(data.getLastMessage());
+        }
+        return safety;
     }
 
     /**

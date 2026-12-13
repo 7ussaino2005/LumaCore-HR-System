@@ -86,15 +86,13 @@ public final class Charts {
                     hover = -1;
                     repaint();
                 }
-
-                @Override
-                public void mouseClicked(MouseEvent e) {
-                    int i = indexAt(e.getX(), e.getY());
-                    if (i >= 0 && clickHandler != null) {
-                        clickHandler.accept(i);
-                    }
-                }
             };
+            EasyClick.on(this, e -> {
+                int i = indexAt(e.getX(), e.getY());
+                if (i >= 0 && clickHandler != null) {
+                    clickHandler.accept(i);
+                }
+            });
             addMouseListener(m);
             addMouseMotionListener(m);
         }
@@ -151,6 +149,7 @@ public final class Charts {
         private static final long serialVersionUID = 1L;
         private static final int ROW = 30;
         private final int labelWidth;
+        private boolean money;
 
         /**
          * Name: BarChart Constructor
@@ -160,6 +159,17 @@ public final class Charts {
          */
         public BarChart(int labelWidth) {
             this.labelWidth = labelWidth;
+        }
+
+        /**
+         * Name: setMoney
+         * Purpose: Shows the values as thousands of dinars, e.g. "BD 298k".
+         *
+         * @param money true for amounts of money
+         */
+        public void setMoney(boolean money) {
+            this.money = money;
+            repaint();
         }
 
         @Override
@@ -186,17 +196,17 @@ public final class Charts {
             for (int i = 0; i < items.size(); i++) {
                 Item it = items.get(i);
                 int y = 4 + i * ROW;
-                g2.setColor(i == hover ? UITheme.TEXT : new Color(55, 65, 81));
+                g2.setColor(i == hover ? UITheme.TEXT : UITheme.TEXT);
                 g2.setFont(getFont());
                 g2.drawString(shorten(it.label, fm, labelWidth - 12), 0, y + 18);
-                g2.setColor(new Color(243, 244, 246));
+                g2.setColor(UITheme.NEUTRAL_SOFT);
                 g2.fillRoundRect(labelWidth, y + 6, barArea, 16, 8, 8);
                 int w = max <= 0 ? 0 : (int) Math.round(barArea * it.value / max);
                 g2.setColor(i == hover ? it.color.darker() : it.color);
                 g2.fillRoundRect(labelWidth, y + 6, Math.max(w, it.value > 0 ? 6 : 0), 16, 8, 8);
                 g2.setColor(UITheme.TEXT);
                 g2.setFont(UITheme.font(Font.BOLD, 12));
-                g2.drawString(LegalRule.format(it.value), labelWidth + barArea + 10, y + 18);
+                g2.drawString(money ? String.format("BD %,.0fk", it.value / 1000) : LegalRule.format(it.value), labelWidth + barArea + 10, y + 18);
             }
             g2.dispose();
         }
@@ -231,7 +241,7 @@ public final class Charts {
 
         private int diameter() {
             // leave at least 200 px for the legend so names are not cut off
-            return Math.max(110, Math.min(Math.min(getHeight() - 10, 160), getWidth() - 205));
+            return Math.max(92, Math.min(Math.min(getHeight() - 10, 160), getWidth() - 205));
         }
 
         @Override
@@ -289,8 +299,7 @@ public final class Charts {
                 g2.fill(new Arc2D.Double(5, 5, s, s, start, -extent, Arc2D.PIE));
                 start -= extent;
             }
-            g2.setColor(getParent() == null ? Color.WHITE : getParent().getBackground());
-            g2.setColor(Color.WHITE);
+            g2.setColor(UITheme.SURFACE);
             int ring = Math.max(16, s / 6);
             g2.fillOval(5 + ring, 5 + ring, s - 2 * ring, s - 2 * ring);
             g2.setColor(UITheme.TEXT);
@@ -302,6 +311,7 @@ public final class Charts {
             g2.setColor(UITheme.TEXT_MUTED);
             g2.drawString(centreLabel, 5 + (s - fm.stringWidth(centreLabel)) / 2, 5 + s / 2 + 20);
             int lx = s + 26;
+            boolean narrow = getWidth() - lx < 170; // no room for the percentage
             g2.setFont(getFont());
             fm = g2.getFontMetrics();
             for (int i = 0; i < items.size(); i++) {
@@ -309,12 +319,12 @@ public final class Charts {
                 int y = 14 + i * 26;
                 g2.setColor(it.color);
                 g2.fillRoundRect(lx, y, 12, 12, 4, 4);
-                g2.setColor(i == hover ? UITheme.TEXT : new Color(55, 65, 81));
+                g2.setColor(i == hover ? UITheme.TEXT : UITheme.TEXT);
                 String pct = total <= 0 ? "0%" : Math.round(it.value * 100 / total) + "%";
-                g2.drawString(shorten(it.label, fm, getWidth() - lx - 90), lx + 20, y + 11);
+                g2.drawString(shorten(it.label, fm, getWidth() - lx - (narrow ? 58 : 90)), lx + 20, y + 11);
                 g2.setFont(UITheme.font(Font.BOLD, 12));
-                g2.drawString(LegalRule.format(it.value) + "  " + pct,
-                        getWidth() - 70, y + 11);
+                g2.drawString(LegalRule.format(it.value) + (narrow ? "" : "  " + pct),
+                        getWidth() - (narrow ? 32 : 70), y + 11);
                 g2.setFont(getFont());
             }
             g2.dispose();
@@ -393,12 +403,12 @@ public final class Charts {
                 String label = shorten(it.label, fm, slot - 4);
                 if (i == 0 && base > 0 && bottom - h > 40) {
                     g2.setFont(UITheme.font(Font.PLAIN, 10));
-                    g2.drawString("axis from " + Math.round(base / 1000) + "k", 2, 10);
+                    g2.drawString("axis from " + String.format("%,dk", Math.round(base / 1000)), 2, 10);
                     g2.setFont(getFont());
                 }
                 g2.drawString(label, i * slot + (slot - fm.stringWidth(label)) / 2, getHeight() - 5);
                 if (it.value > 0) {
-                    String v = it.value >= 1000 ? Math.round(it.value / 1000) + "k" : LegalRule.format(it.value);
+                    String v = it.value >= 1000 ? String.format("%,dk", Math.round(it.value / 1000)) : LegalRule.format(it.value);
                     g2.setColor(UITheme.TEXT);
                     g2.setFont(UITheme.font(Font.BOLD, 11));
                     g2.drawString(v, i * slot + (slot - g2.getFontMetrics().stringWidth(v)) / 2,

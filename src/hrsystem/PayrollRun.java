@@ -24,6 +24,12 @@ public class PayrollRun implements Serializable {
     private final YearMonth month;
     private final LocalDateTime createdAt;
     private final String createdBy;
+
+    /**
+     * Usernames of everyone who prepared or changed the draft. Null in
+     * runs saved before version 5.1.
+     */
+    private java.util.ArrayList<String> editors;
     private HrTypes.PayrollStatus status;
     private String approvedBy;
     private LocalDateTime approvedAt;
@@ -48,6 +54,44 @@ public class PayrollRun implements Serializable {
         this.createdBy = HrRecords.optional(createdBy);
         this.createdAt = HrDates.now();
         this.status = HrTypes.PayrollStatus.DRAFT;
+    }
+
+    /**
+     * Name: addEditor
+     * Purpose: Remembers who prepared or changed the draft, so the same
+     * person cannot approve it. The username is kept because a display
+     * name can be changed.
+     *
+     * @param user the account, or null for start-up code
+     */
+    void addEditor(UserAccount user) {
+        if (editors == null) {
+            editors = new java.util.ArrayList<>();
+        }
+        if (user != null && !editors.contains(user.getUsername())) {
+            editors.add(user.getUsername());
+        }
+    }
+
+    /** Copies the editors of the draft that this run replaces. */
+    void keepEditorsOf(PayrollRun old) {
+        if (old.editors != null) {
+            editors = new java.util.ArrayList<>(old.editors);
+        }
+    }
+
+    /**
+     * Name: wasEditedBy
+     * Purpose: Tells whether a user worked on this draft.
+     *
+     * @param user the account
+     * @return true if the user prepared or changed it
+     */
+    public boolean wasEditedBy(UserAccount user) {
+        if (editors == null) {
+            return createdBy.equals(user.getDisplayName());
+        }
+        return editors.contains(user.getUsername());
     }
 
     /**

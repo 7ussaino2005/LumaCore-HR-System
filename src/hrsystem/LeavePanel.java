@@ -7,7 +7,6 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import javax.swing.JButton;
-import javax.swing.JTabbedPane;
 
 /**
  * Name: LeavePanel
@@ -26,7 +25,8 @@ public class LeavePanel extends PagePanel {
     private final DataTable<LeaveRequest> requests = new DataTable<>(62,
             "Search by employee, type or request number...");
     private final DataTable<Employee> balances = new DataTable<>(58, "Search employees...");
-    private final JTabbedPane tabs = new JTabbedPane();
+    private final FlatTabs tabs = new FlatTabs();
+    private final JButton standIn = actionButton("Stand-in", SidebarIcon.USERS, UITheme.ButtonStyle.SECONDARY);
 
     /**
      * Name: LeavePanel Constructor
@@ -39,6 +39,13 @@ public class LeavePanel extends PagePanel {
         JButton add = actionButton("New Request", SidebarIcon.PLUS, UITheme.ButtonStyle.PRIMARY);
         add.addActionListener(e -> newRequest(null));
         addAction(add);
+        standIn.setToolTipText("Choose a colleague who approves leave while you are away");
+        standIn.addActionListener(e -> chooseStandIn());
+        addAction(standIn);
+        JButton calendar = actionButton("Calendar", SidebarIcon.CALENDAR, UITheme.ButtonStyle.SECONDARY);
+        calendar.setToolTipText("See who is away in the calendar");
+        calendar.addActionListener(e -> getNavigator().navigate("calendar"));
+        addAction(calendar);
 
         requests.setNoun("requests").setSearch(r -> r.getFormattedId() + " " + name(r.getEmployeeId())
                 + " " + r.getType().getLabel());
@@ -64,8 +71,8 @@ public class LeavePanel extends PagePanel {
                 (r, s) -> r.getStatus() == s);
         requests.addFilter("All Types", Arrays.asList(HrTypes.LeaveType.values()), (r, s) -> r.getType() == s);
         requests.onClick(this::openRequest);
-        requests.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this,
-                getSystem(), "Leave requests", requests.exportRows()));
+        gate(requests.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this,
+                getSystem(), "Leave requests", requests.exportRows())), UserAccount.Permission.EXPORT);
 
         balances.setNoun("employees").setSearch(e -> e.getFullName() + " " + e.getFormattedId());
         balances.textColumn("Employee", 240, Employee::getFullName, this::deptName,
@@ -83,10 +90,9 @@ public class LeavePanel extends PagePanel {
                 .daysUsed(e.getEmployeeId(), HrTypes.LeaveType.SICK, HrDates.today().getYear(), false, null))
                 + " / 55 days", e -> "15 full, 20 half, 20 unpaid (Art. 65)", null);
         balances.onClick(this::openBalance);
-        balances.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this,
-                getSystem(), "Leave balances", balances.exportRows()));
+        gate(balances.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this,
+                getSystem(), "Leave balances", balances.exportRows())), UserAccount.Permission.EXPORT);
 
-        tabs.setFont(UITheme.font(Font.BOLD, 14));
         tabs.addTab("Requests", requests);
         tabs.addTab("Balances", balances);
         getContent().add(tabs, BorderLayout.CENTER);
@@ -107,18 +113,26 @@ public class LeavePanel extends PagePanel {
     }
 
     @Override
+    protected boolean isSelfService() {
+        return PageAccess.isPersonal(getSystem(), "leave");
+    }
+
+    @Override
     public void refresh() {
+        standIn.setVisible(getSystem().getCurrentUser() != null
+                && getSystem().getCurrentUser().getRole() == HrTypes.Role.DEPARTMENT_MANAGER);
         List<LeaveRequest> list = new ArrayList<>();
         UserAccount u = getSystem().getCurrentUser();
         for (LeaveRequest r : getSystem().getLeaveRequests()) {
-            if (!isSelfService() || r.getEmployeeId() == u.getEmployeeId()) {
+            if (isSelfService() ? r.getEmployeeId() == u.getEmployeeId()
+                    : getSystem().isInScope(r.getEmployeeId())) {
                 list.add(r);
             }
         }
         list.sort(Comparator.comparing(LeaveRequest::getRequestId).reversed());
         requests.setRows(list);
         List<Employee> emps = new ArrayList<>();
-        for (Employee e : getSystem().getEmployees()) {
+        for (Employee e : getSystem().getEmployeesInScope()) {
             if (e.getStatus().isEmployed() && (!isSelfService() || e.getEmployeeId() == u.getEmployeeId())) {
                 emps.add(e);
             }
@@ -137,7 +151,7 @@ public class LeavePanel extends PagePanel {
     void newRequest(Employee employee) {
         HrSystem system = getSystem();
         List<Employee> people = new ArrayList<>();
-        for (Employee e : system.getEmployees()) {
+        for (Employee e : system.getEmployeesInScope()) {
             if (e.getStatus().isEmployed() && (!isSelfService()
                     || e.getEmployeeId() == system.getCurrentUser().getEmployeeId())) {
                 people.add(e);
@@ -250,6 +264,39 @@ public class LeavePanel extends PagePanel {
             if (f.open()) {
                 getNavigator().dataChanged();
             }
+        }
+    }
+
+    /** Lets a department manager name a colleague for an absence. */
+    private void chooseStandIn() {
+        WorkspaceManager w = new WorkspaceManager(getSystem());
+        Workspace.StandIn now = w.getMyStandIn();
+        if (now != null) {
+            if (AppDialog.confirm(this, "Stand-in", now.standIn + " approves leave for your department from "
+                    + HrDates.format(now.from) + " to " + HrDates.format(now.to) + ".", "End It Now", true, null, null)) {
+                run("Stand-in", w::endStandIn);
+            }
+            return;
+        }
+        UserAccount me = getSystem().getCurrentUser();
+        java.util.List<UserAccount> team = new java.util.ArrayList<>();
+        for (UserAccount u : getSystem().getUsers()) {
+            if (u != me && u.isActive() && getSystem().findEmployee(u.getEmployeeId()) != null
+                    && getSystem().isInScope(u.getEmployeeId())) {
+                team.add(u);
+            }
+        }
+        FormDialog f = new FormDialog(this, "Choose a Stand-in", 540);
+        f.note("This colleague can approve leave for your department only during these dates. It is written in the audit log.")
+                .combo("who", "Colleague", team, null).date("from", "From", HrDates.today())
+                .date("to", "Until", HrDates.today().plusDays(7)).onSave("Save", null, form -> {
+                    if (form.getChoice("who") == null) {
+                        throw new IllegalArgumentException("Choose a colleague.");
+                    }
+                    w.setStandIn(form.getChoice("who"), form.getDate("from"), form.getDate("to"));
+                });
+        if (f.open()) {
+            getNavigator().dataChanged();
         }
     }
 }

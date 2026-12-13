@@ -110,6 +110,11 @@ public class ComplaintsPanel extends PagePanel {
     }
 
     @Override
+    protected boolean isSelfService() {
+        return PageAccess.isPersonal(getSystem(), "complaints");
+    }
+
+    @Override
     public void refresh() {
         setTitle(isSelfService() ? "My Complaints" : "Complaints & Investigations");
         table.setRows(manager().getVisible());
@@ -353,7 +358,15 @@ public class ComplaintsPanel extends PagePanel {
                     options.add("Complete investigation");
                 }
             }
+            if (investigator && s.isOpen() && c.getInvestigationDue() != null
+                    && s.compareTo(Complaint.Status.INVESTIGATION_COMPLETED) < 0) {
+                options.add("Ask for more time");
+            }
+            if (manage && !investigator && c.getRequestedDue() != null) {
+                options.add("Decide extra time");
+            }
             if (staff) {
+                options.add("Case timeline");
                 options.add("Add internal note");
                 if (!c.getEvidence().isEmpty()) {
                     options.add("Open evidence file");
@@ -435,6 +448,28 @@ public class ComplaintsPanel extends PagePanel {
                             getNavigator().dataChanged();
                         });
                 return;
+            case "Case timeline":
+                List<String> lines = new ArrayList<>();
+                for (Complaint.Entry h : c.getHistory()) {
+                    lines.add(HrDates.format(h.getTime()) + "   " + h.getUser() + "\n      " + h.getText());
+                }
+                m.recordAccess(c, "Viewed timeline");
+                getNavigator().dataChanged();
+                new DocumentTextDialog(this, ref(c) + " - Timeline", lines.isEmpty() ? "Nothing has been recorded yet."
+                        : String.join("\n\n", lines)).open();
+                return;
+            case "Ask for more time":
+                f.note("The present deadline is " + HrDates.format(c.getInvestigationDue()) + ". A case manager decides.")
+                        .date("d", "New deadline", c.getInvestigationDue().plusDays(7))
+                        .area("t", "Reason", "", "Why is more time needed?")
+                        .onSave("Send Request", null, form -> m.requestMoreTime(c, form.getDate("d"), form.getText("t")));
+                break;
+            case "Decide extra time":
+                f.note("The investigator asks for time until " + HrDates.format(c.getRequestedDue()) + ": "
+                        + c.getRequestedReason()).combo("d", "Decision", Arrays.asList("Approve", "Refuse"), "Approve")
+                        .area("t", "Note", "", "").onSave("Save Decision", null, form -> m.decideMoreTime(c,
+                        "Approve".equals(form.getChoice("d")), form.getText("t")));
+                break;
             case "Open evidence file":
                 Complaint.Evidence ev = AppDialog.choose(this, "Open Evidence", "Choose the file to open "
                         + "(a read-only copy).", c.getEvidence(), "Choose a file...", "Open");

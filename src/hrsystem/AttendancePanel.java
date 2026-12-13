@@ -14,7 +14,6 @@ import java.util.List;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JTabbedPane;
 
 /**
  * Name: AttendancePanel
@@ -51,7 +50,7 @@ public class AttendancePanel extends PagePanel {
         JButton markAll = actionButton("Mark Unrecorded Present", SidebarIcon.CHECK, UITheme.ButtonStyle.PRIMARY);
         markAll.setToolTipText("Record standard working hours for everyone with no record on this date");
         markAll.addActionListener(e -> markAllPresent());
-        addAction(markAll);
+        addAction(gate(markAll, UserAccount.Permission.MANAGE_ATTENDANCE));
 
         // Day register
         day.setNoun("employees").setSearch(e -> e.getFullName() + " " + e.getFormattedId() + " " + dept(e));
@@ -116,8 +115,8 @@ public class AttendancePanel extends PagePanel {
                 (e, f) -> statusText(e).startsWith(f) || (f.equals("Late") && isLate(e))
                 || (f.equals("Overtime") && hasOvertime(e)));
         day.onClick(this::record);
-        day.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
-                "Attendance " + date, day.exportRows()));
+        gate(day.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
+                "Attendance " + date, day.exportRows())), UserAccount.Permission.EXPORT);
 
         JPanel dayPage = new JPanel(new BorderLayout(0, 12));
         dayPage.setOpaque(false);
@@ -132,7 +131,7 @@ public class AttendancePanel extends PagePanel {
         JButton pick = UITheme.button("Go to date...", UITheme.ButtonStyle.OUTLINE);
         pick.addActionListener(e -> pickDate());
         for (JButton b : new JButton[] {prev, today, next, pick}) {
-            b.setPreferredSize(new Dimension(b.getPreferredSize().width + 10, 40));
+            b.setPreferredSize(new Dimension(b.getPreferredSize().width + 10, 44));
             nav.add(b);
         }
         nav.add(dateLabel);
@@ -160,8 +159,8 @@ public class AttendancePanel extends PagePanel {
                 : StyledTable.badgeCell(t, r, Badges.of(sum(e).getFlags().size() + " flag(s)", Badges.RED)),
                 Comparator.comparingInt(e -> sum(e).getFlags().size()), e -> String.join(" | ", sum(e).getFlags()));
         month.onClick(this::showMonth);
-        month.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
-                "Attendance summary " + selectedMonth, month.exportRows()));
+        gate(month.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
+                "Attendance summary " + selectedMonth, month.exportRows())), UserAccount.Permission.EXPORT);
         JButton prevMonth = month.addFooterButton("Previous month", SidebarIcon.ARROW_LEFT, () -> {
             selectedMonth = selectedMonth.minusMonths(1);
             refresh();
@@ -183,8 +182,7 @@ public class AttendancePanel extends PagePanel {
                 HrDates.today().getYear()), null, null);
         absence.onClick(e -> getNavigator().showEmployeeProfile(e, "Attendance"));
 
-        JTabbedPane tabs = new JTabbedPane();
-        tabs.setFont(UITheme.font(Font.BOLD, 14));
+        FlatTabs tabs = new FlatTabs();
         tabs.addTab("Daily Register", dayPage);
         tabs.addTab("Monthly Summary", month);
         tabs.addTab("Absence Warnings", absence);
@@ -270,7 +268,7 @@ public class AttendancePanel extends PagePanel {
     public void refresh() {
         rebuildCaches();
         List<Employee> emps = new ArrayList<>();
-        for (Employee e : getSystem().getEmployees()) {
+        for (Employee e : getSystem().getEmployeesInScope()) {
             if (e.getStatus().isEmployed() || (e.getProfile().getSeparationDate() != null
                     && !e.getProfile().getSeparationDate().isBefore(date))) {
                 emps.add(e);

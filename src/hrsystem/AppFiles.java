@@ -185,6 +185,7 @@ public final class AppFiles {
      * @throws IOException if copying fails
      */
     public static void copyReadOnly(File source, File target) throws IOException {
+        PreviewMode.requireWritable();
         Files.copy(source.toPath(), target.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
         restrict(target);
         target.setWritable(false, false);

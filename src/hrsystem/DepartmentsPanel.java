@@ -4,8 +4,6 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
@@ -55,7 +53,7 @@ public class DepartmentsPanel extends PagePanel {
         JButton add = actionButton("Add Department", SidebarIcon.PLUS,
                 UITheme.ButtonStyle.PRIMARY);
         add.addActionListener(e -> addDepartment());
-        addAction(add);
+        addAction(gate(add, UserAccount.Permission.ADD_EMPLOYEES));
 
         CardPanel card = new CardPanel(new BorderLayout());
         JPanel toolbar = new JPanel(new BorderLayout());
@@ -90,15 +88,7 @@ public class DepartmentsPanel extends PagePanel {
         table.getColumnModel().getColumn(0).setPreferredWidth(420);
         table.getColumnModel().getColumn(1).setPreferredWidth(320);
         table.getColumnModel().getColumn(2).setPreferredWidth(180);
-        table.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                int row = table.rowAtPoint(e.getPoint());
-                if (row >= 0 && SwingUtilities.isLeftMouseButton(e)) {
-                    getNavigator().showDepartmentDetails(model.getDepartment(row));
-                }
-            }
-        });
+        table.onOpen(row -> getNavigator().showDepartmentDetails(model.getDepartment(row)));
         JScrollPane scroll = new JScrollPane(table);
         UITheme.styleScrollPane(scroll, UITheme.SURFACE);
         scroll.setBorder(BorderFactory.createMatteBorder(1, 0, 1, 0, UITheme.BORDER));

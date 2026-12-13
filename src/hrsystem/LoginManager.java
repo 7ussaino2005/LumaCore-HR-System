@@ -52,23 +52,38 @@ public class LoginManager {
             throw new SecurityException("Incorrect username or password. Please try again.");
         }
         if (!account.isActive()) {
-            system.audit("LOGIN_FAILED", "USER " + account.getUsername(), "Account disabled");
-            throw new SecurityException("This account is disabled. Contact the system administrator.");
+            String state = account.getStatus().getLabel().toLowerCase(java.util.Locale.ROOT);
+            system.audit("LOGIN_FAILED", "USER " + account.getUsername(), "Account is " + state);
+            throw new SecurityException("This account is " + state + ". Contact the system administrator.");
+        }
+        Employee linked = system.findEmployee(account.getEmployeeId());
+        if (account.getRole() != HrTypes.Role.ADMIN && linked != null && !linked.getStatus().isEmployed()) {
+            system.audit("LOGIN_FAILED", "USER " + account.getUsername(), "Employment ended");
+            throw new SecurityException("This account belongs to a person who no longer works here. "
+                    + "Contact the system administrator.");
+        }
+        if (account.isAdminLocked()) {
+            system.audit("LOGIN_FAILED", "USER " + account.getUsername(), "Locked by an administrator");
+            throw new SecurityException("This account was locked by an administrator. "
+                    + "Contact the system administrator.");
         }
         if (account.isLocked()) {
             system.audit("LOGIN_FAILED", "USER " + account.getUsername(), "Account locked");
             throw new SecurityException("This account is locked after too many failed attempts. "
-                    + "Try again in 15 minutes or ask an administrator to unlock it.");
+                    + "Try again in " + system.getCompany().getLockMinutes() + " minutes or ask an administrator to unlock it.");
         }
         if (system.getCompany() != null && !system.getCompany().isRoleEnabled(account.getRole())) {
             system.audit("LOGIN_FAILED", "USER " + account.getUsername(), "Role switched off");
             throw new SecurityException("Sign-in for the " + account.getRole().getLabel()
                     + " role is switched off. Contact the system administrator.");
         }
-        if (!account.checkPassword(password)) {
-            system.audit("LOGIN_FAILED", "USER " + account.getUsername(), "Wrong password");
+        if (!account.checkPassword(password, system.getCompany().getMaxAttempts(),
+                system.getCompany().getLockMinutes())) {
+            system.audit("LOGIN_FAILED", "USER " + account.getUsername(), account.isLocked()
+                    ? "Wrong password - account locked for " + system.getCompany().getLockMinutes() + " minutes" : "Wrong password");
             throw new SecurityException(account.isLocked()
-                    ? "Too many failed attempts - the account is locked for 15 minutes."
+                    ? "Too many failed attempts - the account is locked for " + system.getCompany().getLockMinutes()
+                    + " minutes."
                     : "Incorrect username or password. Please try again.");
         }
         system.setCurrentUser(account);

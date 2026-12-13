@@ -156,6 +156,8 @@ public class PayrollReport {
      * @throws IOException if the file cannot be written
      */
     public File generatePayrollReport() throws IOException {
+        PreviewMode.requireWritable();
+        system.require(UserAccount.Permission.VIEW_SALARY);
         return writeReport(new File(REPORT_FILE));
     }
 

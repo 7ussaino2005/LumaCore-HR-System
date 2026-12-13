@@ -86,7 +86,9 @@ public final class SettingsPanels {
                     + "/YYYY/NNN", "Complaint reference prefix", c.getComplaintPrefix() + "/YYYY/NNN",
                     "Sign out after inactivity", c.getSessionTimeoutMinutes() == 0 ? "Off"
                     : c.getSessionTimeoutMinutes() + " minutes", "Automatic backup", c.getAutoBackupDays() == 0
-                    ? "Off" : "Every " + c.getAutoBackupDays() + " day(s), keep " + c.getKeepAutoBackups())));
+                    ? "Off" : "Every " + c.getAutoBackupDays() + " day(s), keep " + c.getKeepAutoBackups(),
+                    "Shortest password", c.getMinPassword() + " characters", "Account lock", "After " + c.getMaxAttempts()
+                    + " wrong passwords, for " + c.getLockMinutes() + " minutes")));
             body.revalidate();
             body.repaint();
         }
@@ -116,11 +118,16 @@ public final class SettingsPanels {
                     .section("Numbering, session and backups")
                     .text("lp", "Letter prefix", c.getLetterPrefix(), "e.g. LC/HR")
                     .text("cp", "Complaint prefix", c.getComplaintPrefix(), "e.g. CMP")
+                    .section("Security")
+                    .number("min", "Shortest password (8 to 32)", c.getMinPassword())
+                    .number("att", "Wrong passwords before a lock (3 to 10)", c.getMaxAttempts())
+                    .number("lock", "Length of the lock (minutes)", c.getLockMinutes())
                     .number("timeout", "Sign out after (minutes, 0 = off)", c.getSessionTimeoutMinutes())
                     .number("bdays", "Automatic backup every (days, 0 = off)", c.getAutoBackupDays())
                     .number("keep", "Automatic backups to keep", c.getKeepAutoBackups())
                     .onSave("Save", null, form -> {
                         getSystem().require(UserAccount.Permission.MANAGE_SETTINGS);
+                        c.setSecurity(form.getInt("min"), form.getInt("att"), form.getInt("lock"));
                         c.setName(form.getText("name"));
                         c.setNameAr(form.getText("nameAr"));
                         c.setCrNumber(form.getText("cr"));
@@ -233,16 +240,19 @@ public final class SettingsPanels {
 
         private final DataTable<BackupManager.Info> table = new DataTable<>(58, "Search backups...");
         private final transient Runnable reload;
+        private final transient DataManager data;
 
         /**
          * Name: BackupPanel Constructor
          *
          * @param navigator page navigator
+         * @param data manager of the data file
          * @param reload called after a restore so the program reloads the data
          */
-        public BackupPanel(PageNavigator navigator, Runnable reload) {
+        public BackupPanel(PageNavigator navigator, DataManager data, Runnable reload) {
             super(navigator, "Backup & Recovery");
             this.reload = reload;
+            this.data = data;
             JButton now = actionButton("Back Up Now", SidebarIcon.PLUS, UITheme.ButtonStyle.PRIMARY);
             now.addActionListener(e -> backupNow());
             addAction(now);
@@ -307,14 +317,12 @@ public final class SettingsPanels {
                     .onSave("Create Backup", null, form -> {
                         getNavigator().dataChanged();
                         try {
-                            made[0] = BackupManager.create(BackupManager.Kind.MANUAL, form.getText("note"),
-                                    getSystem().getCurrentUserName());
+                            made[0] = BackupManager.createFor(getSystem(), form.getText("note"));
                         } catch (IOException ex) {
                             throw new IllegalStateException("The backup could not be created: " + ex.getMessage());
                         }
                     });
             if (f.open()) {
-                getSystem().audit("BACKUP", made[0].getName(), "Manual backup created");
                 getNavigator().dataChanged();
                 AppDialog.showMessage(this, "Backup Created", made[0].getName() + " was saved in the backups folder.",
                         AppDialog.Kind.SUCCESS);
@@ -331,8 +339,7 @@ public final class SettingsPanels {
                 return;
             }
             try {
-                File f = BackupManager.importFile(chooser.getSelectedFile());
-                getSystem().audit("BACKUP", f.getName(), "Backup imported");
+                File f = BackupManager.importFor(getSystem(), chooser.getSelectedFile());
                 getNavigator().dataChanged();
                 AppDialog.showMessage(this, "Import Backup", "The backup passed its check and was added to the list.",
                         AppDialog.Kind.SUCCESS);
@@ -363,9 +370,7 @@ public final class SettingsPanels {
                 chooser.setSelectedFile(new File(info.getFile().getName()));
                 if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
                     try {
-                        java.nio.file.Files.copy(info.getFile().toPath(), chooser.getSelectedFile().toPath(),
-                                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                        getSystem().audit("BACKUP", info.getFile().getName(), "Backup exported");
+                        BackupManager.exportFor(getSystem(), info.getFile(), chooser.getSelectedFile());
                         getNavigator().dataChanged();
                         AppDialog.showMessage(this, "Export", "Copied to " + chooser.getSelectedFile(),
                                 AppDialog.Kind.SUCCESS);
@@ -379,23 +384,21 @@ public final class SettingsPanels {
         }
 
         private void restore(BackupManager.Info info) {
-            if (!AppDialog.confirm(this, "Restore Backup", "Restore the data from " + info + "?\n\nA safety backup of "
-                    + "the current data is made first. Everything entered after this backup was made will be replaced "
-                    + "(it stays available in the safety backup). You will be signed out and the program reloads.",
-                    "Restore", true, null, null)) {
+            if (!AccountDialogs.confirmPassword(this, getSystem(), "Restore Backup", "Restore the data from " + info
+                    + "? A safety backup of the current data is made first. Everything entered after this backup is "
+                    + "replaced, but the audit log is kept. You will be signed out.", "Restore")) {
+                getNavigator().dataChanged(); // saves a recorded wrong password
                 return;
             }
-            getSystem().audit("RESTORE", info.getFile().getName(), "Restore started");
-            getNavigator().dataChanged();
             try {
-                File safety = BackupManager.restore(info.getFile(), getSystem().getCurrentUserName());
+                File safety = BackupManager.restoreFor(getSystem(), info.getFile(), data);
                 AppDialog.showMessage(this, "Restore Complete", "The backup was restored."
                         + (safety == null ? "" : "\nSafety backup of the previous data: " + safety.getName())
                         + "\n\nPlease sign in again.", AppDialog.Kind.SUCCESS);
                 if (reload != null) {
                     reload.run();
                 }
-            } catch (IOException ex) {
+            } catch (IOException | SecurityException ex) {
                 AppDialog.showError(this, "Restore Failed", ex.getMessage());
             }
         }

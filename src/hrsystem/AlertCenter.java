@@ -168,7 +168,7 @@ public class AlertCenter {
      */
     public List<Alert> documentAlerts() {
         List<Alert> list = new ArrayList<>();
-        for (Employee e : system.getEmployees()) {
+        for (Employee e : system.getEmployeesInScope()) {
             EmployeeProfile p = e.getProfile();
             if (!p.getStatus().isEmployed()) {
                 continue;
@@ -232,7 +232,7 @@ public class AlertCenter {
         AttendanceManager att = new AttendanceManager(system);
         int settleYears = policy.intValue(PolicySettings.LEAVE_SETTLE_YEARS);
         int retirement = policy.intValue(PolicySettings.RETIREMENT_AGE);
-        for (Employee e : system.getEmployees()) {
+        for (Employee e : system.getEmployeesInScope()) {
             EmployeeProfile p = e.getProfile();
             if (!p.getStatus().isEmployed()) {
                 continue;
@@ -319,6 +319,18 @@ public class AlertCenter {
             String[] p = r.split("\\|", 2);
             list.add(new Alert("OVERDUE".equals(p[0]) ? Severity.CRITICAL : Severity.WARNING, "Complaints", p[1],
                     "Open the Complaints page to act on this case", "complaints", 0, null));
+        }
+        if (system.can(UserAccount.Permission.MANAGE_USERS)) {
+            if (system.countAdmins() <= 1) {
+                list.add(new Alert(Severity.WARNING, "Accounts", "Only one System Administrator can sign in",
+                        "A lost password could not be reset. Add a second one with Add User.",
+                        "users", 0, null));
+            }
+            int missing = new AccountManager(system).getEmployeesWithoutAccount().size();
+            if (missing > 0) {
+                list.add(new Alert(Severity.INFO, "Accounts", missing + " employee(s) without an account",
+                        "Use Create Accounts on the Users & Access page", "users", 0, null));
+            }
         }
         if (system.can(UserAccount.Permission.ISSUE_LETTERS)) {
             int pending = new LetterManager(system).pendingCount();

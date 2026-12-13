@@ -37,7 +37,7 @@ import javax.swing.JScrollPane;
  * notifications) to a scrollable, role-based sidebar built at runtime,
  * so the GUI Builder code is left unchanged.
  *
- * @version 3.0
+ * @version 6.0
  */
 public class DashboardFrame extends javax.swing.JFrame implements PageNavigator {
 
@@ -59,6 +59,31 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
     /** Name of the signed-in user. */
     private final String userName;
 
+    /** Administrator window behind a "View as User" preview, or null. */
+    private DashboardFrame previewOwner;
+
+    /** Preview opened from this window, or null. */
+    private DashboardFrame previewChild;
+
+    /** Permissions used for the sidebar, to notice a change. */
+    private java.util.Set<UserAccount.Permission> shownPermissions;
+
+    /** Headings of the sidebar groups and the page keys below them. */
+    private final Map<JLabel, List<String>> groups = new LinkedHashMap<>();
+    private List<String> groupKeys;
+
+    private static final int WIDE_SIDEBAR = 260;
+    private static final int SMALL_SIDEBAR = 72;
+
+    /** Menu items and the buttons below them. */
+    private final NavPanel menu = new NavPanel(false);
+    private final NavPanel footMenu = new NavPanel(true);
+    private final JLabel userCardText = new JLabel();
+    private ProfilePage profilePage;
+
+    /** Role and department under the user name. */
+    private final JLabel roleLabel = new JLabel();
+
     private EmployeesPanel employeesPage;
     private EmployeeDetailsPanel employeeDetailsPage;
     private DepartmentsPanel departmentsPage;
@@ -68,6 +93,9 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
 
     /** Page currently shown. */
     private PagePanel currentPage;
+
+    /** Navigation key of the page currently shown. */
+    private String currentKey = "dashboard";
 
     /** All pages by navigation key. */
     private final Map<String, PagePanel> pages = new LinkedHashMap<>();
@@ -96,19 +124,31 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
      * @throws NullPointerException if any argument is null
      */
     public DashboardFrame(DataManager dataManager, HrSystem system, String userName) {
+        this(dataManager, system, userName, null);
+    }
+
+    private DashboardFrame(DataManager dataManager, HrSystem system, String userName, DashboardFrame previewOwner) {
         if (dataManager == null || system == null || userName == null) {
             throw new NullPointerException("Dashboard arguments cannot be null.");
         }
         this.dataManager = dataManager;
         this.system = system;
         this.userName = userName;
+        this.previewOwner = previewOwner;
+        applyTheme();
         initComponents();
         applyStyle();
         createPages();
         sizeWindow();
         navigate("dashboard");
-        setStatus(dataManager.getLastMessage(), false);
-        installExtras();
+        if (previewOwner == null) {
+            setStatus(dataManager.getLastMessage(), false);
+            installExtras();
+        } else {
+            setStatus("Read-only preview", false);
+            installPreviewBanner();
+        }
+        installShortcuts();
     }
 
     /**
@@ -131,14 +171,20 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
         cleanStartButton.setToolTipText("Replace all data with the contents of startup.txt");
         logoutButton.setToolTipText("Save and return to the login screen");
         exitButton.setToolTipText("Save all data and close the program");
-        UITheme.styleLabel(statusLabel, Font.PLAIN, 12, new java.awt.Color(148, 163, 184));
+        UITheme.styleLabel(statusLabel, Font.PLAIN, 12, UITheme.SIDEBAR_HEADING);
+        // the GUI Builder code has fixed colours; the role theme replaces them
+        sidebarPanel.setBackground(UITheme.SIDEBAR);
+        contentPanel.setBackground(UITheme.PAGE);
+        mainPanel.setBackground(UITheme.PAGE);
+        headerPanel.setBackground(UITheme.SURFACE);
+        logoLabel.setIcon(UITheme.logo());
 
         headerPanel.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, UITheme.BORDER),
                 BorderFactory.createEmptyBorder(0, 24, 0, 30)));
-        UITheme.styleLabel(userLabel, Font.PLAIN, 15, new java.awt.Color(55, 65, 81));
+        UITheme.styleLabel(userLabel, Font.BOLD, 15, UITheme.TEXT);
         userLabel.setText(userName);
-        userLabel.setIcon(SidebarIcon.of(SidebarIcon.USER_CIRCLE, UITheme.TEXT_MUTED, 38));
+        userLabel.setIcon(SidebarIcon.of(SidebarIcon.USER_CIRCLE, UITheme.PRIMARY, 38));
         userLabel.setIconTextGap(18);
         setIconImage(new javax.swing.ImageIcon(getClass()
                 .getResource("/hrsystem/logo.png")).getImage());
@@ -154,9 +200,11 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
     private void styleNav(AbstractButton button, int iconType) {
         UITheme.styleButton(button, UITheme.ButtonStyle.NAV);
         button.setIcon(SidebarIcon.of(iconType, UITheme.SIDEBAR_TEXT, 21));
-        button.setSelectedIcon(SidebarIcon.of(iconType, java.awt.Color.WHITE, 21));
-        button.setRolloverIcon(SidebarIcon.of(iconType, java.awt.Color.WHITE, 21));
-        button.setRolloverSelectedIcon(SidebarIcon.of(iconType, java.awt.Color.WHITE, 21));
+        Color bright = ColorMath.mix(UITheme.SIDEBAR_TEXT, ColorMath.isDark(UITheme.SIDEBAR) ? Color.WHITE
+                : Color.BLACK, 0.5);
+        button.setSelectedIcon(SidebarIcon.of(iconType, UITheme.ON_SELECTED, 21));
+        button.setRolloverIcon(SidebarIcon.of(iconType, bright, 21));
+        button.setRolloverSelectedIcon(SidebarIcon.of(iconType, UITheme.ON_SELECTED, 21));
     }
 
     /**
@@ -181,7 +229,19 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
         pages.put("staff", staffPage);
         pages.put("payrollReport", payrollPage);
         addPage("dashboard", new HomeDashboardPanel(this));
-        addPage("notifications", new AdminPanels.NotificationsPanel(this));
+        addPage("notifications", new NotificationPage(this));
+        addPage("news", new NewsPage(this));
+        addPage("calendar", new CalendarPage(this));
+        addPage("people", new PeoplePage(this));
+        addPage("recognition", new RecognitionPage(this));
+        addPage("feedback", new FeedbackPage(this));
+        profilePage = new ProfilePage(this);
+        addPage("profile", profilePage);
+        addPage("settings", new SettingsPage(this));
+        addPage("myAttendance", new MyAttendancePage(this));
+        addPage("approvals", new ApprovalsPage(this));
+        addPage("joining", new JoiningPage(this));
+        addPage("findings", new FindingsPage(this));
         addPage("leave", new LeavePanel(this));
         addPage("attendance", new AttendancePanel(this));
         addPage("payroll", new PayrollRunPanel(this));
@@ -189,23 +249,19 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
         addPage("discipline", new DisciplinePanel(this));
         addPage("offboarding", new OffboardingPanel(this));
         addPage("policies", new PoliciesPanel(this));
-        addPage("users", new AdminPanels.UsersPanel(this));
+        addPage("users", new AccessPanel(this, this::openPreview));
         addPage("audit", new AdminPanels.AuditPanel(this));
         addPage("complaints", new ComplaintsPanel(this));
         addPage("letters", new LettersPanel(this));
         addPage("fleet", new FleetPanel(this));
         addPage("company", new SettingsPanels.CompanySettingsPanel(this));
-        addPage("backup", new SettingsPanels.BackupPanel(this, this::reloadAfterRestore));
+        addPage("backup", new SettingsPanels.BackupPanel(this, dataManager, this::reloadAfterRestore));
         buildSidebar();
     }
 
     private void addPage(String key, PagePanel page) {
         pages.put(key, page);
         contentPanel.add(page, key);
-    }
-
-    private boolean can(UserAccount.Permission p) {
-        return system.can(p);
     }
 
     private boolean isEmployeeRole() {
@@ -215,131 +271,330 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
 
     /**
      * Name: buildSidebar
-     * Purpose: Replaces the fixed navigation panel with a scrollable,
-     * grouped list showing only the pages the user's role may open.
+     * Purpose: Replaces the fixed navigation panel with a grouped list
+     * showing only the pages the user may open (see PageAccess).
      */
     private void buildSidebar() {
         boolean self = isEmployeeRole();
-        boolean staff = !self;
-        employeesButton.setText("Employee Directory");
+        employeesButton.setText("Employee Records");
         payrollButton.setText("Fortnightly Report");
         navButtons.put("employees", employeesButton);
         navButtons.put("departments", departmentsButton);
         navButtons.put("staff", staffButton);
         navButtons.put("payrollReport", payrollButton);
 
-        JPanel box = new JPanel(new SidebarLayout());
-        box.setOpaque(false);
-        group(box, "OVERVIEW");
-        item(box, "dashboard", "Dashboard", SidebarIcon.DASHBOARD, true);
-        item(box, "notifications", "Notifications", SidebarIcon.ALERT, staff);
-        group(box, "PEOPLE");
-        item(box, "employees", null, SidebarIcon.EMPLOYEES, staff);
-        item(box, "departments", null, SidebarIcon.DEPARTMENTS, staff);
-        item(box, "staff", null, SidebarIcon.LIST, staff);
-        item(box, "documents", "Documents & Contracts", SidebarIcon.FILE, staff);
-        item(box, "letters", self ? "My Letters" : "Letters & Certificates", SidebarIcon.FILE,
-                self || can(UserAccount.Permission.ISSUE_LETTERS));
-        item(box, "fleet", "Fleet & Fuel Cards", SidebarIcon.PIN, staff && can(UserAccount.Permission.MANAGE_FLEET));
-        group(box, "TIME");
-        item(box, "leave", self ? "My Leave" : "Leave", SidebarIcon.STAR, true);
-        item(box, "attendance", "Attendance", SidebarIcon.CHECK, staff);
-        group(box, "PAY");
-        item(box, "payroll", self ? "My Payslips" : "Payroll", SidebarIcon.PAYROLL,
-                self || can(UserAccount.Permission.VIEW_SALARY));
-        item(box, "payrollReport", null, SidebarIcon.FILE, staff && can(UserAccount.Permission.VIEW_SALARY));
-        group(box, "RELATIONS");
-        item(box, "discipline", "Discipline & Grievances", SidebarIcon.ALERT,
-                can(UserAccount.Permission.MANAGE_DISCIPLINE) || can(UserAccount.Permission.DECIDE_DISCIPLINE));
-        item(box, "complaints", self ? "My Complaints" : "Complaints", SidebarIcon.USER_CIRCLE, self
-                || can(UserAccount.Permission.MANAGE_COMPLAINTS) || can(UserAccount.Permission.INVESTIGATE)
-                || (system.getCurrentUser() != null && system.getCurrentUser().getEmployeeId() > 0));
-        item(box, "offboarding", "Offboarding", SidebarIcon.LOGOUT, staff && can(UserAccount.Permission.MANAGE_RECORDS));
-        item(box, "policies", "Policies", SidebarIcon.LOCK, true);
-        group(box, "ADMINISTRATION");
-        item(box, "users", "Users & Roles", SidebarIcon.USERS, can(UserAccount.Permission.MANAGE_USERS));
-        item(box, "audit", "Audit Log", SidebarIcon.LIST, can(UserAccount.Permission.VIEW_AUDIT));
-        item(box, "company", "Company Settings", SidebarIcon.EDIT, staff && can(UserAccount.Permission.MANAGE_SETTINGS));
-        item(box, "backup", "Backup & Recovery", SidebarIcon.REFRESH, staff && can(UserAccount.Permission.MANAGE_BACKUPS));
-        // remove empty group headings
-        Component[] parts = box.getComponents();
-        for (int i = 0; i < parts.length; i++) {
-            if (parts[i] instanceof JLabel) {
-                boolean empty = true;
-                for (int j = i + 1; j < parts.length && !(parts[j] instanceof JLabel); j++) {
-                    if (parts[j] instanceof AbstractButton) {
-                        empty &= !parts[j].isVisible();
-                    }
-                }
-                parts[i].setVisible(!empty);
-            }
-        }
-        // footer: status line and the three system buttons, in the same
-        // panel so everything is sized together and nothing overlaps
-        sidebarFooter.removeAll();
-        sidebarPanel.remove(sidebarFooter);
-        sidebarPanel.remove(navPanel);
-        JPanel divider = new JPanel();
-        divider.setBackground(new Color(51, 65, 85));
-        box.add(divider, SidebarLayout.DIVIDER);
-        UITheme.styleLabel(statusLabel, Font.PLAIN, 11, new java.awt.Color(148, 163, 184));
-        box.add(statusLabel, SidebarLayout.STATUS);
-        for (AbstractButton b : new AbstractButton[] {cleanStartButton, logoutButton, exitButton}) {
-            box.add(b, SidebarLayout.FOOTER);
-        }
-        sidebarPanel.add(box, java.awt.BorderLayout.CENTER);
-        cleanStartButton.setVisible(system.getCurrentUser() == null
-                || system.getCurrentUser().getRole() == HrTypes.Role.ADMIN);
+        group("OVERVIEW");
+        item("dashboard", self ? "My Dashboard" : "Dashboard", SidebarIcon.DASHBOARD);
+        item("notifications", "Notifications", SidebarIcon.BELL);
+        item("approvals", "Approvals", SidebarIcon.CHECK);
+        item("calendar", "Calendar", SidebarIcon.CALENDAR);
+        item("news", "News & Events", SidebarIcon.NEWS);
+        group("MY SPACE");
+        item("profile", "My Profile", SidebarIcon.USER_CIRCLE);
+        item("myAttendance", "My Attendance", SidebarIcon.CLOCK);
+        item("feedback", "Feedback & Ideas", SidebarIcon.IDEA);
+        group("PEOPLE");
+        item("people", "People & Teams", SidebarIcon.USERS);
+        item("recognition", "Recognition", SidebarIcon.AWARD);
+        item("employees", null, SidebarIcon.EMPLOYEES);
+        item("departments", null, SidebarIcon.DEPARTMENTS);
+        item("staff", null, SidebarIcon.LIST);
+        item("joining", "New Employees", SidebarIcon.PLUS);
+        item("documents", "Documents & Contracts", SidebarIcon.FILE);
+        item("letters", null, SidebarIcon.ENVELOPE);
+        item("fleet", "Fleet & Fuel Cards", SidebarIcon.CAR);
+        group("TIME AND PAY");
+        item("leave", null, SidebarIcon.CALENDAR);
+        item("attendance", "Attendance", SidebarIcon.CLOCK);
+        item("payroll", null, SidebarIcon.PAYROLL);
+        item("payrollReport", null, SidebarIcon.FILE);
+        group("RELATIONS");
+        item("discipline", "Discipline & Grievances", SidebarIcon.ALERT);
+        item("complaints", null, SidebarIcon.CHAT);
+        item("offboarding", "Offboarding", SidebarIcon.LOGOUT);
+        item("policies", "Policies", SidebarIcon.BOOK);
+        group("ADMINISTRATION");
+        item("users", "Users & Access", SidebarIcon.USERS);
+        item("audit", "Audit Log", SidebarIcon.SHIELD);
+        item("findings", "Audit Findings", SidebarIcon.SEARCH);
+        item("company", "Company Settings", SidebarIcon.GEAR);
+        item("backup", "Backup & Recovery", SidebarIcon.DATABASE);
+        menu.add(cleanStartButton); // not beside Settings, where it could be hit by accident
 
-        bellButton.setVisible(staff);
+        sidebarFooter.removeAll();
+        sidebarPanel.removeAll();
+        sidebarPanel.add(buildUserCard(), java.awt.BorderLayout.NORTH);
+        JScrollPane scroll = new JScrollPane(menu, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        UITheme.styleScrollPane(scroll, UITheme.SIDEBAR);
+        scroll.setBorder(null);
+        scroll.getVerticalScrollBar().setPreferredSize(new Dimension(14, 10));
+        sidebarPanel.add(scroll, java.awt.BorderLayout.CENTER);
+        JPanel foot = new JPanel(new java.awt.BorderLayout());
+        foot.setOpaque(false);
+        foot.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, UITheme.SIDEBAR_ACTIVE));
+        UITheme.styleLabel(statusLabel, Font.PLAIN, 11, UITheme.SIDEBAR_HEADING);
+        statusLabel.setBorder(BorderFactory.createEmptyBorder(6, 26, 0, 8));
+        foot.add(statusLabel, java.awt.BorderLayout.NORTH);
+        groupKeys = new ArrayList<>(); // the footer has no heading
+        JButton settings = new JButton("Settings");
+        settings.addActionListener(e -> navigate("settings"));
+        styleNav(settings, SidebarIcon.GEAR);
+        navButtons.put("settings", settings);
+        for (AbstractButton b : new AbstractButton[] {settings, logoutButton, exitButton}) {
+            footMenu.add(b);
+        }
+        foot.add(footMenu, java.awt.BorderLayout.CENTER);
+        sidebarPanel.add(foot, java.awt.BorderLayout.SOUTH);
+
         UITheme.styleButton(bellButton, UITheme.ButtonStyle.SECONDARY);
-        bellButton.setIcon(SidebarIcon.of(SidebarIcon.ALERT, UITheme.TEXT_MUTED, 20));
-        bellButton.setToolTipText("Open notifications");
+        bellButton.setIcon(SidebarIcon.of(SidebarIcon.BELL, UITheme.TEXT_MUTED, 20));
         bellButton.addActionListener(e -> navigate("notifications"));
+        JButton search = UITheme.button("Search", UITheme.ButtonStyle.SECONDARY);
+        search.setIcon(SidebarIcon.of(SidebarIcon.SEARCH, UITheme.TEXT_MUTED, 18));
+        search.setToolTipText("Search people, pages, news and requests (" + (KeyboardShortcuts.isMac() ? "Cmd" : "Ctrl")
+                + " + K)");
+        search.addActionListener(e -> openFinder());
         headerPanel.remove(userLabel);
-        JPanel east = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 18, 22));
+        userLabel.setIcon(null);
+        UserAccount me = system.getCurrentUser();
+        JLabel avatar = new JLabel(AvatarPainter.of(me, userName, 42));
+        JPanel names = new JPanel();
+        names.setOpaque(false);
+        names.setLayout(new BoxLayout(names, BoxLayout.Y_AXIS));
+        UITheme.styleLabel(roleLabel, Font.PLAIN, 12, UITheme.TEXT_MUTED);
+        userLabel.setAlignmentX(RIGHT_ALIGNMENT);
+        roleLabel.setAlignmentX(RIGHT_ALIGNMENT);
+        names.add(userLabel);
+        names.add(Box.createVerticalStrut(2));
+        names.add(roleLabel);
+        JPanel east = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 14, 18));
         east.setOpaque(false);
+        east.add(search);
         east.add(bellButton);
-        east.add(userLabel);
+        JPanel account = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 12, 2));
+        account.setOpaque(false);
+        account.setToolTipText("Account menu");
+        account.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        account.add(names);
+        account.add(avatar);
+        EasyClick.highlight(account);
+        EasyClick.on(account, e -> showAccountMenu());
+        east.add(account);
         headerPanel.add(east, java.awt.BorderLayout.EAST);
+        JButton toggle = UITheme.button("", UITheme.ButtonStyle.LINK);
+        toggle.setIcon(SidebarIcon.of(SidebarIcon.MENU, UITheme.TEXT, 22));
+        toggle.setToolTipText("Make the menu smaller or larger");
+        toggle.getAccessibleContext().setAccessibleName("Make the menu smaller or larger");
+        toggle.addActionListener(e -> toggleSidebar());
+        headerPanel.remove(logoLabel);
+        JPanel west = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 12, 14));
+        west.setOpaque(false);
+        west.add(toggle);
+        west.add(logoLabel);
+        headerPanel.add(west, java.awt.BorderLayout.WEST);
+        setSidebarWidth(me != null && me.getPreferences().isSidebarCollapsed() ? SMALL_SIDEBAR : WIDE_SIDEBAR);
+        updateAccess();
+    }
+
+    /**
+     * Name: updateAccess
+     * Purpose: Shows or hides the menu items for the permissions the user
+     * has right now. It runs after every change and every 30 seconds, so a
+     * removed or expired permission disappears without a restart.
+     */
+    private void updateAccess() {
+        UserAccount me = system.getCurrentUser();
+        shownPermissions = me == null ? null : me.getEffectivePermissions();
+        for (Map.Entry<String, AbstractButton> b : navButtons.entrySet()) {
+            b.getValue().setVisible(PageAccess.mayOpen(system, b.getKey()));
+        }
+        boolean adminOpen = true;
+        for (Map.Entry<JLabel, List<String>> g : groups.entrySet()) {
+            boolean any = false;
+            for (String key : g.getValue()) {
+                any |= PageAccess.mayOpen(system, key);
+            }
+            g.getKey().setVisible(any);
+            String title = String.valueOf(g.getKey().getClientProperty("title"));
+            boolean folded = me != null && me.getPreferences().isFolded(title);
+            g.getKey().setText(title + (folded ? "   +" : "   \u2013"));
+            g.getKey().setToolTipText(folded ? "Show this group" : "Hide this group");
+            for (String key : g.getValue()) {
+                // the open page always stays visible in the menu
+                AbstractButton b = navButtons.get(key);
+                b.setVisible(b.isVisible() && (!folded || key.equals(currentKey)));
+            }
+            adminOpen &= !(folded && "ADMINISTRATION".equals(title));
+        }
+        navButtons.get("leave").setText(PageAccess.isPersonal(system, "leave") ? "My Leave" : "Leave");
+        navButtons.get("letters").setText(PageAccess.isPersonal(system, "letters") ? "My Letters"
+                : "Letters & Certificates");
+        navButtons.get("payroll").setText(PageAccess.isPersonal(system, "payroll") ? "My Payslips" : "Payroll");
+        navButtons.get("complaints").setText(PageAccess.isPersonal(system, "complaints") ? "My Complaints"
+                : "Complaints");
+        boolean admin = me == null || me.getRole() == HrTypes.Role.ADMIN;
+        cleanStartButton.setVisible(admin && previewOwner == null && adminOpen);
+        logoutButton.setVisible(previewOwner == null);
+        exitButton.setVisible(previewOwner == null);
+        bellButton.setVisible(PageAccess.mayOpen(system, "notifications"));
+        roleLabel.setText(describeUser(system, me));
         updateBell();
     }
 
-    private void group(JPanel box, String title) {
-        JLabel l = new JLabel(title);
-        UITheme.styleLabel(l, Font.BOLD, 11, new Color(100, 116, 139));
-        l.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 0));
-        box.add(l, SidebarLayout.HEADING);
+    /**
+     * Name: describeUser
+     * Purpose: Returns the role and department shown under the name.
+     *
+     * @param system the HR system
+     * @param user the user, or null
+     * @return for example "HR Officer  |  Human Resources"
+     */
+    static String describeUser(HrSystem system, UserAccount user) {
+        if (user == null) {
+            return " ";
+        }
+        Employee e = system.findEmployee(user.getEmployeeId());
+        Department d = e == null ? null : system.getDepartmentOf(e);
+        return user.getRole().getLabel() + (d == null ? "" : "  |  " + d.getName());
     }
 
-    private void item(JPanel box, String key, String text, int icon, boolean visible) {
+    private void group(String title) {
+        JLabel l = new JLabel(title);
+        UITheme.styleLabel(l, Font.BOLD, 11, UITheme.SIDEBAR_HEADING);
+        l.setBorder(BorderFactory.createEmptyBorder(6, 14, 0, 0));
+        menu.add(l);
+        groupKeys = new ArrayList<>();
+        groups.put(l, groupKeys);
+        l.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        EasyClick.onEvery(l, e -> {
+            UserAccount me = system.getCurrentUser();
+            if (me != null) {
+                me.getPreferences().toggleGroup(title);
+                updateAccess();
+                menu.revalidate();
+                menu.repaint();
+            }
+        });
+        l.putClientProperty("title", title);
+    }
+
+    private void item(String key, String text, int icon) {
         AbstractButton b = navButtons.get(key);
         if (b == null) {
             b = new JButton(text);
             b.addActionListener(e -> navigate(key));
             navButtons.put(key, b);
-        } else if (text != null) {
-            b.setText(text);
         }
         styleNav(b, icon);
-        b.setVisible(visible);
-        box.add(b);
+        groupKeys.add(key);
+        menu.add(b);
+    }
+
+    /** Picture, name and role at the top of the menu; opens the profile. */
+    private JPanel buildUserCard() {
+        UserAccount me = system.getCurrentUser();
+        JPanel card = new JPanel(new java.awt.BorderLayout(12, 0));
+        card.setOpaque(false);
+        card.setBorder(BorderFactory.createEmptyBorder(18, 18, 12, 10));
+        card.add(new JLabel(AvatarPainter.of(me, userName, 40)), java.awt.BorderLayout.WEST);
+        userCardText.setText("<html><b>" + ModalDialog.escape(userName) + "</b><br><span style='color:"
+                + UITheme.html(UITheme.SIDEBAR_HEADING) + "'>" + (me == null ? "" : me.getRole().getLabel())
+                + "</span></html>");
+        UITheme.styleLabel(userCardText, Font.PLAIN, 12, UITheme.SIDEBAR_TEXT);
+        card.add(userCardText, java.awt.BorderLayout.CENTER);
+        card.setToolTipText("Open my profile");
+        card.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        EasyClick.on(card, e -> {
+            navigate("profile");
+        });
+        return card;
+    }
+
+    /** Changes between the wide menu and icons only, and remembers it. */
+    private void toggleSidebar() {
+        UserAccount me = system.getCurrentUser();
+        boolean small = sidebarPanel.getPreferredSize().width > SMALL_SIDEBAR;
+        boolean still = me != null && me.getPreferences().isReducedMotion();
+        if (me != null && previewOwner == null) {
+            me.getPreferences().setSidebarCollapsed(small);
+            dataManager.saveSystem(system);
+        }
+        int goal = small ? SMALL_SIDEBAR : WIDE_SIDEBAR;
+        if (still) {
+            setSidebarWidth(goal);
+            return;
+        }
+        javax.swing.Timer move = new javax.swing.Timer(15, null);
+        move.addActionListener(e -> {
+            int width = sidebarPanel.getPreferredSize().width;
+            int step = Math.max(8, Math.abs(goal - width) / 3);
+            int next = goal > width ? Math.min(goal, width + step) : Math.max(goal, width - step);
+            setSidebarWidth(next);
+            if (next == goal) {
+                move.stop();
+            }
+        });
+        move.start();
+    }
+
+    private void setSidebarWidth(int width) {
+        boolean small = width < 150;
+        sidebarPanel.setPreferredSize(new Dimension(width, 700));
+        menu.setCollapsed(small);
+        footMenu.setCollapsed(small);
+        userCardText.setVisible(!small);
+        statusLabel.setVisible(!small);
+        for (AbstractButton b : navButtons.values()) {
+            b.setToolTipText(small ? b.getText() : null);
+        }
+        logoutButton.setToolTipText(small ? "Log out" : "Save and return to the login screen");
+        exitButton.setToolTipText(small ? "Save & Exit" : "Save all data and close the program");
+        sidebarPanel.revalidate();
+        sidebarPanel.repaint();
+    }
+
+    private void applyTheme() {
+        UserAccount me = system.getCurrentUser();
+        UITheme.apply(RoleTheme.of(me == null ? null : me.getRole()), me == null ? null : me.getPreferences());
+    }
+
+    @Override
+    public void restyle() {
+        if (previewOwner != null) {
+            return;
+        }
+        dataManager.saveSystem(system);
+        UserAccount me = system.getCurrentUser();
+        DashboardFrame fresh = new DashboardFrame(dataManager, system, me == null ? userName : me.getDisplayName());
+        fresh.setBounds(getBounds());
+        fresh.setExtendedState(getExtendedState());
+        fresh.navigate(currentKey);
+        fresh.setVisible(true);
+        dispose();
+    }
+
+    @Override
+    public void openProfile(Employee employee) {
+        profilePage.setEmployee(employee);
+        showPage(profilePage, "profile", navButtons.get("profile"));
     }
 
     private void updateBell() {
-        if (!bellButton.isVisible()) {
-            return;
+        int unread = new Notifications(system).getUnread();
+        bellButton.setText(String.valueOf(unread));
+        bellButton.setForeground(unread > 0 ? UITheme.DANGER : UITheme.TEXT);
+        bellButton.setToolTipText(unread + " unread notification(s)");
+        navButtons.get("notifications").putClientProperty("badge", unread);
+        int news = 0;
+        WorkspaceManager w = new WorkspaceManager(system);
+        for (Workspace.Announcement a : w.getAnnouncements()) {
+            news += w.isRead(a) ? 0 : 1;
         }
-        List<AlertCenter.Alert> alerts = new AlertCenter(system).getAlerts();
-        int critical = 0;
-        for (AlertCenter.Alert a : alerts) {
-            if (a.getSeverity() == AlertCenter.Severity.CRITICAL) {
-                critical++;
-            }
-        }
-        bellButton.setText(String.valueOf(alerts.size()));
-        bellButton.setForeground(critical > 0 ? new Color(185, 28, 28) : UITheme.TEXT);
-        bellButton.setToolTipText(alerts.size() + " notifications (" + critical + " critical) - click to open");
+        navButtons.get("news").putClientProperty("badge", news);
+        navButtons.get("approvals").putClientProperty("badge", PageAccess.mayOpen(system, "approvals")
+                ? ApprovalsPage.count(system) : 0);
+        sidebarPanel.repaint();
     }
 
     // ---- version 4 extras (no change to the existing layout) ---------------
@@ -355,14 +610,6 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
      * feature finder, sign-out after inactivity and the automatic backup.
      */
     private void installExtras() {
-        userLabel.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
-        userLabel.setToolTipText("Account: change password, sign-in history, sign out");
-        userLabel.addMouseListener(new java.awt.event.MouseAdapter() {
-            @Override
-            public void mouseClicked(java.awt.event.MouseEvent e) {
-                showAccountMenu();
-            }
-        });
         int menu = java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMask();
         getRootPane().getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW).put(
                 javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_K, menu), "lumacore-find");
@@ -377,7 +624,10 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
         activityListener = event -> lastActivity = System.currentTimeMillis();
         java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(activityListener,
                 java.awt.AWTEvent.KEY_EVENT_MASK | java.awt.AWTEvent.MOUSE_EVENT_MASK);
-        idleTimer = new javax.swing.Timer(30000, e -> checkIdle());
+        idleTimer = new javax.swing.Timer(30000, e -> {
+            checkAccess();
+            checkIdle();
+        });
         idleTimer.start();
         if (system.getCurrentUser() == null || system.getCurrentUser().getRole() != HrTypes.Role.EMPLOYEE) {
             java.io.File auto = BackupManager.autoBackupIfDue(system);
@@ -385,10 +635,64 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
                 setStatus("Automatic backup saved: " + auto.getName(), false);
             }
         }
-        UserAccount me = system.getCurrentUser();
-        if (me != null && me.getRole() == HrTypes.Role.ADMIN && me.matches("3300")) {
-            setStatus("Tip: the default administrator password is still in use - change it from the account menu.",
-                    false);
+    }
+
+    /**
+     * Name: installShortcuts
+     * Purpose: Adds the keyboard shortcuts of the main window (see
+     * KeyboardShortcuts for the list shown to the user).
+     */
+    private void installShortcuts() {
+        javax.swing.JRootPane root = getRootPane();
+        KeyboardShortcuts.bind(root, KeyboardShortcuts.key(java.awt.event.KeyEvent.VK_F),
+                () -> currentPage.focusSearch());
+        KeyboardShortcuts.bind(root, KeyboardShortcuts.key(java.awt.event.KeyEvent.VK_N),
+                () -> currentPage.startNewRecord());
+        KeyboardShortcuts.bind(root, KeyboardShortcuts.key(java.awt.event.KeyEvent.VK_R),
+                () -> currentPage.refresh());
+        KeyboardShortcuts.bind(root, javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F5, 0),
+                () -> currentPage.refresh());
+        KeyboardShortcuts.bind(root, KeyboardShortcuts.key(java.awt.event.KeyEvent.VK_S), this::saveNow);
+        KeyboardShortcuts.bind(root, javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F1, 0),
+                () -> KeyboardShortcuts.showHelp(this));
+        if (KeyboardShortcuts.isMac()) {
+            KeyboardShortcuts.bind(root, KeyboardShortcuts.key(java.awt.event.KeyEvent.VK_M),
+                    () -> setExtendedState(getExtendedState() | ICONIFIED));
+        }
+        for (int i = 0; i < 9; i++) {
+            int position = i;
+            KeyboardShortcuts.bind(root, KeyboardShortcuts.key(java.awt.event.KeyEvent.VK_1 + i),
+                    () -> openMenuItem(position));
+        }
+    }
+
+    /** Saves at once and shows the result; a preview never saves. */
+    private void saveNow() {
+        if (previewOwner != null) {
+            return;
+        }
+        boolean saved = dataManager.saveSystem(system);
+        setStatus(saved ? "All changes saved at " + new SimpleDateFormat("HH:mm:ss").format(new Date())
+                : dataManager.getLastMessage(), !saved);
+    }
+
+    /**
+     * Name: openMenuItem
+     * Purpose: Opens a page by its place in the side menu, counting only
+     * the items this user can see.
+     *
+     * @param position 0 for the first item
+     */
+    private void openMenuItem(int position) {
+        java.util.List<AbstractButton> shown = new java.util.ArrayList<>();
+        for (AbstractButton b : navButtons.values()) {
+            if (b.isVisible() && b.getParent() == menu) {
+                shown.add(b);
+            }
+        }
+        shown.sort(java.util.Comparator.comparingInt(Component::getY));
+        if (position < shown.size()) {
+            shown.get(position).doClick(0);
         }
     }
 
@@ -396,6 +700,11 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
         javax.swing.JPopupMenu m = new javax.swing.JPopupMenu();
         UserAccount me = system.getCurrentUser();
         if (me != null) {
+            for (String[] entry : new String[][] {{"My profile", "profile"}, {"Settings", "settings"}}) {
+                javax.swing.JMenuItem open = new javax.swing.JMenuItem(entry[0]);
+                open.addActionListener(e -> navigate(entry[1]));
+                m.add(open);
+            }
             javax.swing.JMenuItem change = new javax.swing.JMenuItem("Change password...");
             change.addActionListener(e -> {
                 if (AccountDialogs.changePassword(this, system, me)) {
@@ -412,6 +721,9 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
                 + (System.getProperty("os.name", "").toLowerCase().contains("mac") ? "Cmd" : "Ctrl") + "+K)");
         find.addActionListener(e -> openFinder());
         m.add(find);
+        javax.swing.JMenuItem keys = new javax.swing.JMenuItem("Keyboard shortcuts...   (F1)");
+        keys.addActionListener(e -> KeyboardShortcuts.showHelp(this));
+        m.add(keys);
         m.addSeparator();
         javax.swing.JMenuItem out = new javax.swing.JMenuItem("Log out");
         out.addActionListener(e -> logoutButton.doClick());
@@ -424,24 +736,10 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
 
     private void openFinder() {
         Map<String, Runnable> features = new LinkedHashMap<>();
-        String[][] keywords = {
-            {"dashboard", "home overview charts"}, {"notifications", "alerts expiry reminders"},
-            {"employees", "staff people directory profile"}, {"departments", "units teams"},
-            {"staff", "department list"}, {"documents", "contracts cpr passport visa expiry"},
-            {"letters", "salary certificate employment experience noc no objection bank transfer letter"},
-            {"fleet", "car vehicle motorbike fuel card plate"}, {"leave", "vacation annual sick holiday"},
-            {"attendance", "absence late check in"}, {"payroll", "salary payslip wps gosi sio"},
-            {"payrollReport", "fortnightly report"}, {"discipline", "warning penalty grievance"},
-            {"complaints", "complaint harassment bullying investigation grievance"},
-            {"offboarding", "resignation termination end of service gratuity"},
-            {"policies", "labour law rules handbook"}, {"users", "accounts roles permissions password reset"},
-            {"audit", "log history who changed"}, {"company", "settings letterhead stamp signature logo"},
-            {"backup", "restore recovery zip"}};
-        for (String[] k : keywords) {
+        for (String[] k : FeatureFinder.PAGES) {
             AbstractButton b = navButtons.get(k[0]);
-            if (b != null && b.isVisible()) {
-                String key = k[0];
-                features.put(b.getText() + " | " + k[1], () -> navigate(key));
+            if (b != null && PageAccess.mayOpen(system, k[0])) {
+                features.put(b.getText() + " | " + k[1] + " " + k[2], () -> navigate(k[0]));
             }
         }
         UserAccount me = system.getCurrentUser();
@@ -453,16 +751,119 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
             });
             features.put("My sign-in history | login account security", () -> AccountDialogs.loginHistory(this, system, me));
         }
+        FeatureFinder.records(this, features);
         FeatureFinder.find(this, features);
+    }
+
+    /** Updates the menu when a permission has changed or expired. */
+    private void checkAccess() {
+        UserAccount me = system.getCurrentUser();
+        if (me == null || me.getEffectivePermissions().equals(shownPermissions)) {
+            return;
+        }
+        updateAccess();
+        if (currentPage != null) {
+            if (PageAccess.mayOpen(system, currentKey)) {
+                currentPage.updateGates();
+                currentPage.refresh();
+            } else {
+                navigate("dashboard");
+            }
+        }
+    }
+
+    // ---- View as User ------------------------------------------------------
+
+    /**
+     * Name: openPreview
+     * Purpose: Opens a read-only window that shows the program as another
+     * user sees it. It works on a copy of the data and is recorded in the
+     * audit log under the administrator's own name.
+     *
+     * @param target the account to view
+     */
+    private void openPreview(UserAccount target) {
+        if (target == system.getCurrentUser()) {
+            AppDialog.showError(this, "View as User", "This is your own account.");
+            return;
+        }
+        if (target.getStatus() != UserAccount.Status.ACTIVE) {
+            AppDialog.showError(this, "View as User", "The account is " + target.getStatus().getLabel()
+                    .toLowerCase(java.util.Locale.ROOT) + ", so this user cannot see anything at the moment.");
+            return;
+        }
+        HrSystem copy;
+        try {
+            copy = system.previewCopy(target);
+        } catch (java.io.IOException | RuntimeException exception) {
+            AppDialog.showError(this, "View as User", exception.getMessage());
+            return;
+        }
+        system.audit("PREVIEW_START", "USER " + target.getUsername(), "Read-only preview as "
+                + target.getRole().getLabel());
+        dataManager.saveSystem(system);
+        PreviewMode.begin();
+        try {
+            previewChild = new DashboardFrame(dataManager, copy, target.getDisplayName(), this);
+            previewChild.setBounds(getBounds());
+            previewChild.setVisible(true);
+            setVisible(false);
+        } catch (RuntimeException exception) {
+            endPreview();
+            AppDialog.showError(this, "View as User", "The preview could not be opened: " + exception.getMessage());
+        }
+    }
+
+    /**
+     * Name: endPreview
+     * Purpose: Closes the preview and returns to the administrator, who
+     * stayed signed in the whole time. Called on the administrator window.
+     */
+    private void endPreview() {
+        DashboardFrame child = previewChild;
+        previewChild = null;
+        PreviewMode.end();
+        applyTheme();
+        if (child != null) {
+            for (java.awt.Window w : child.getOwnedWindows()) {
+                w.dispose();
+            }
+            child.dispose();
+            system.audit("PREVIEW_END", "USER " + child.system.getCurrentUser().getUsername(), "Preview closed");
+        }
+        setVisible(true);
+        dataChanged();
+    }
+
+    private void installPreviewBanner() {
+        setTitle("LumaCore HR - Preview");
+        JPanel banner = new JPanel(new java.awt.BorderLayout(16, 0));
+        banner.setBackground(new Color(0xFEF3C7));
+        banner.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(0xF59E0B)),
+                BorderFactory.createEmptyBorder(8, 24, 8, 24)));
+        UserAccount user = system.getCurrentUser();
+        JLabel text = UITheme.label("ADMINISTRATOR PREVIEW (read-only)   Viewing as " + user.getDisplayName() + "  -  "
+                + describeUser(system, user), Font.BOLD, 14, new Color(0x78350F));
+        text.setIcon(SidebarIcon.of(SidebarIcon.EYE, new Color(0x78350F), 20));
+        text.setIconTextGap(10);
+        banner.add(text, java.awt.BorderLayout.CENTER);
+        JButton exit = UITheme.button("Exit Preview", UITheme.ButtonStyle.DARK);
+        exit.addActionListener(e -> previewOwner.endPreview());
+        banner.add(exit, java.awt.BorderLayout.EAST);
+        getContentPane().add(banner, java.awt.BorderLayout.NORTH);
     }
 
     private void checkIdle() {
         int minutes = system.getCompany().getSessionTimeoutMinutes();
-        if (minutes <= 0 || system.getCurrentUser() == null || !isDisplayable()) {
+        if (minutes <= 0 || system.getCurrentUser() == null || (!isDisplayable() && previewChild == null)) {
             return;
         }
         if (System.currentTimeMillis() - lastActivity >= minutes * 60000L) {
             idleTimer.stop();
+            if (previewChild != null) {
+                endPreview();
+            }
             system.audit("LOGOUT", "USER " + system.getCurrentUser().getUsername(),
                     "Signed out after " + minutes + " minutes without activity");
             system.setCurrentUser(null);
@@ -492,8 +893,6 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
             return;
         }
         restored.setCurrentUser(null);
-        restored.audit("RESTORE", "SYSTEM", "Data restored from a backup");
-        dataManager.saveSystem(restored);
         dispose();
         new LoginFrame(dataManager, restored).setVisible(true);
     }
@@ -514,7 +913,10 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
     public void navigate(String pageKey) {
         PagePanel page = pages.get(pageKey);
         AbstractButton nav = navButtons.get(pageKey);
-        if (page == null || (nav != null && !nav.isVisible())) {
+        if (page == profilePage) {
+            profilePage.setEmployee(null); // the user's own profile
+        }
+        if (page == null || !PageAccess.mayOpen(system, pageKey)) {
             page = pages.get("dashboard");
             pageKey = "dashboard";
             nav = navButtons.get(pageKey);
@@ -549,8 +951,19 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
             b.setSelected(b == nav);
         }
         currentPage = page;
+        currentKey = nav == null ? name : keyOf(nav);
+        page.updateGates();
         page.refresh();
         ((CardLayout) contentPanel.getLayout()).show(contentPanel, name);
+    }
+
+    private String keyOf(AbstractButton nav) {
+        for (Map.Entry<String, AbstractButton> e : navButtons.entrySet()) {
+            if (e.getValue() == nav) {
+                return e.getKey();
+            }
+        }
+        return "dashboard";
     }
 
     // ---- PageNavigator ----------------------------------------------------
@@ -562,42 +975,75 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
 
     @Override
     public void showEmployeeList() {
+        if (refuse("employees")) {
+            return;
+        }
         showPage(employeesPage, EMPLOYEES, employeesButton);
     }
 
     @Override
     public void showEmployeeDetails(Employee employee) {
+        UserAccount me = system.getCurrentUser();
+        boolean own = me != null && employee != null && me.getEmployeeId() == employee.getEmployeeId();
+        if (!own && (refuse("employees") || employee == null || !system.isInScope(employee.getEmployeeId()))) {
+            return;
+        }
         employeeDetailsPage.setEmployee(employee);
         showPage(employeeDetailsPage, EMPLOYEE_DETAILS, employeesButton);
     }
 
     @Override
     public void showDepartmentList() {
+        if (refuse("departments")) {
+            return;
+        }
         showPage(departmentsPage, DEPARTMENTS, departmentsButton);
     }
 
     @Override
     public void showDepartmentDetails(Department department) {
+        if (refuse("departments")) {
+            return;
+        }
         departmentDetailsPage.setDepartment(department);
         showPage(departmentDetailsPage, DEPARTMENT_DETAILS, departmentsButton);
     }
 
     @Override
     public void showDepartmentStaff(Department department) {
+        if (refuse("staff")) {
+            return;
+        }
         showPage(staffPage, STAFF, staffButton);
         staffPage.selectDepartment(department);
     }
 
+    /** Returns to the dashboard when a page is not allowed. */
+    private boolean refuse(String key) {
+        if (PageAccess.mayOpen(system, key)) {
+            return false;
+        }
+        navigate("dashboard");
+        return true;
+    }
+
     @Override
     public void dataChanged() {
+        if (previewOwner != null) {
+            currentPage.refresh();
+            return; // a preview never saves
+        }
         boolean saved = dataManager.saveSystem(system);
         setStatus(saved ? "All changes saved at "
                 + new SimpleDateFormat("HH:mm:ss").format(new Date())
                 : dataManager.getLastMessage(), !saved);
-        if (currentPage != null) {
+        if (!PageAccess.mayOpen(system, currentKey)) {
+            navigate("dashboard");
+        } else if (currentPage != null) {
+            currentPage.updateGates();
             currentPage.refresh();
         }
-        updateBell();
+        updateAccess();
     }
 
     /**
@@ -609,7 +1055,7 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
      */
     private void setStatus(String message, boolean error) {
         statusLabel.setForeground(error ? new java.awt.Color(252, 165, 165)
-                : new java.awt.Color(148, 163, 184));
+                : UITheme.SIDEBAR_HEADING);
         statusLabel.setText(message);
         statusLabel.setToolTipText(message);
     }
@@ -778,14 +1224,12 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
     }//GEN-LAST:event_payrollButtonActionPerformed
 
     private void cleanStartButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cleanStartButtonActionPerformed
-        boolean confirmed = AppDialog.confirm(this, "Clean Start",
-                "Clean Start deletes ALL current departments and employees and reloads "
-                + "the original data from " + DataManager.STARTUP_FILE
-                + ".\n\nA safety backup is made first, so it can be undone from Backup & Recovery. Continue?",
-                "Clean Start", true, null, null);
+        boolean confirmed = AccountDialogs.confirmPassword(this, system, "Clean Start",
+                "Clean Start deletes ALL departments, employees and user accounts and reloads the original data from "
+                + DataManager.STARTUP_FILE + ". Only the audit log is kept. A safety backup is made first, so it can be "
+                + "undone from Backup & Recovery.", "Clean Start");
         if (confirmed) {
             UserAccount me = system.getCurrentUser();
-            system.audit("DELETE", "SYSTEM", "Clean Start requested");
             dataManager.saveSystem(system);
             try {
                 BackupManager.create(BackupManager.Kind.SAFETY, "Before Clean Start", system.getCurrentUserName());
@@ -796,7 +1240,12 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
                     return;
                 }
             }
-            system = dataManager.cleanStart();
+            try {
+                system = dataManager.cleanStartFor(system);
+            } catch (SecurityException exception) {
+                AppDialog.showError(this, "Clean Start", exception.getMessage());
+                return;
+            }
             UserAccount again = me == null ? null : system.findUser(me.getUsername());
             if (me != null && again == null) {
                 AppDialog.showMessage(this, "Clean Start", dataManager.getLastMessage()
@@ -828,6 +1277,10 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
     }//GEN-LAST:event_exitButtonActionPerformed
 
     private void formWindowClosing(java.awt.event.WindowEvent evt) {//GEN-FIRST:event_formWindowClosing
+        if (previewOwner != null) {
+            previewOwner.endPreview();
+            return;
+        }
         exitProgram();
     }//GEN-LAST:event_formWindowClosing
 

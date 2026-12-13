@@ -10,6 +10,7 @@ import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
@@ -27,6 +28,12 @@ public abstract class PagePanel extends JPanel {
 
     private static final long serialVersionUID = 1L;
 
+    /** Client property of a search box, so Ctrl/Cmd+F can find it. */
+    static final String SEARCH_FIELD = "lumacore.search";
+
+    /** Client property of a button that adds a record, for Ctrl/Cmd+N. */
+    private static final String NEW_RECORD = "lumacore.new";
+
     /** Object used to move between screens and report changes. */
     private final PageNavigator navigator;
 
@@ -38,6 +45,9 @@ public abstract class PagePanel extends JPanel {
 
     /** Main content area below the title row. */
     private final JPanel content;
+
+    /** Buttons that are shown only with one of their permissions. */
+    private final java.util.Map<JComponent, UserAccount.Permission[]> gates = new java.util.LinkedHashMap<>();
 
     /**
      * Name: PagePanel Constructor
@@ -60,7 +70,7 @@ public abstract class PagePanel extends JPanel {
         header.setOpaque(false);
         header.setBorder(BorderFactory.createEmptyBorder(0, 0, 22, 0));
         titleLabel = UITheme.label(title, Font.BOLD, 26, UITheme.TEXT);
-        header.add(titleLabel, BorderLayout.WEST);
+        header.add(titleLabel, BorderLayout.CENTER);
         actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 0));
         actions.setOpaque(false);
         header.add(actions, BorderLayout.EAST);
@@ -133,11 +143,14 @@ public abstract class PagePanel extends JPanel {
             UITheme.ButtonStyle style) {
         JButton button = UITheme.button(text, style);
         Color iconColor = style == UITheme.ButtonStyle.SECONDARY
-                || style == UITheme.ButtonStyle.OUTLINE ? UITheme.TEXT : Color.WHITE;
+                || style == UITheme.ButtonStyle.OUTLINE ? UITheme.TEXT : UITheme.textOn(style);
         if (style == UITheme.ButtonStyle.LINK) {
             iconColor = UITheme.TEXT_MUTED;
         }
         button.setIcon(SidebarIcon.of(iconType, iconColor, 20));
+        if (iconType == SidebarIcon.PLUS) {
+            button.putClientProperty(NEW_RECORD, Boolean.TRUE);
+        }
         return button;
     }
 
@@ -150,9 +163,14 @@ public abstract class PagePanel extends JPanel {
      * @return the grid panel
      */
     protected static JPanel detailGrid(String... pairs) {
-        JPanel grid = new JPanel(new GridLayout(0, 2, 40, 26));
+        return detailGrid(2, pairs);
+    }
+
+    /** Like detailGrid(pairs), with a chosen number of columns. */
+    static JPanel detailGrid(int columns, String... pairs) {
+        JPanel grid = new JPanel(new GridLayout(0, columns, 28, 22));
         grid.setOpaque(false);
-        grid.setBorder(BorderFactory.createEmptyBorder(26, 30, 30, 30));
+        grid.setBorder(BorderFactory.createEmptyBorder(20, 30, 22, 30));
         for (int i = 0; i + 1 < pairs.length; i += 2) {
             grid.add(detailItem(pairs[i], pairs[i + 1]));
         }
@@ -174,6 +192,7 @@ public abstract class PagePanel extends JPanel {
         JLabel caption = UITheme.label(label, Font.PLAIN, 14, UITheme.TEXT_MUTED);
         JLabel text = UITheme.label(value, Font.PLAIN, 15, UITheme.TEXT);
         caption.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
+        text.setToolTipText(value != null && value.length() > 24 ? value : null);
         item.add(caption);
         item.add(text);
         return item;
@@ -330,6 +349,36 @@ public abstract class PagePanel extends JPanel {
     }
 
     /**
+     * Name: gate
+     * Purpose: Shows a component only while the user has at least one of
+     * the permissions. The business classes check the permission again.
+     *
+     * @param component the component
+     * @param permissions any of these is enough
+     * @param <C> component type
+     * @return the same component
+     */
+    protected <C extends JComponent> C gate(C component, UserAccount.Permission... permissions) {
+        gates.put(component, permissions);
+        return component;
+    }
+
+    /**
+     * Name: updateGates
+     * Purpose: Shows or hides the gated components. Called each time the
+     * page is shown, so a permission change works without a restart.
+     */
+    final void updateGates() {
+        for (java.util.Map.Entry<JComponent, UserAccount.Permission[]> g : gates.entrySet()) {
+            boolean allowed = false;
+            for (UserAccount.Permission p : g.getValue()) {
+                allowed |= can(p);
+            }
+            g.getKey().setVisible(allowed && !PreviewMode.isActive());
+        }
+    }
+
+    /**
      * Name: setTitle
      * Purpose: Changes the page title.
      *
@@ -337,6 +386,63 @@ public abstract class PagePanel extends JPanel {
      */
     protected void setTitle(String title) {
         titleLabel.setText(title);
+    }
+
+    /** @return the page title */
+    String getTitleText() {
+        return titleLabel.getText();
+    }
+
+    /**
+     * Name: focusSearch
+     * Purpose: Moves to the search box on the screen and selects its text.
+     *
+     * @return false if the page has no search box
+     */
+    boolean focusSearch() {
+        javax.swing.text.JTextComponent box = findSearch(this);
+        if (box == null) {
+            return false;
+        }
+        box.requestFocusInWindow();
+        box.selectAll();
+        return true;
+    }
+
+    private static javax.swing.text.JTextComponent findSearch(java.awt.Container parent) {
+        for (java.awt.Component c : parent.getComponents()) {
+            if (!c.isVisible()) {
+                continue; // a hidden tab
+            }
+            if (c instanceof javax.swing.text.JTextComponent
+                    && ((JComponent) c).getClientProperty(SEARCH_FIELD) != null) {
+                return (javax.swing.text.JTextComponent) c;
+            }
+            if (c instanceof java.awt.Container) {
+                javax.swing.text.JTextComponent found = findSearch((java.awt.Container) c);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Name: startNewRecord
+     * Purpose: Presses the page's "add" button, if the user can see it.
+     *
+     * @return false if there is no such button
+     */
+    boolean startNewRecord() {
+        for (java.awt.Component c : actions.getComponents()) {
+            if (c instanceof JButton && c.isVisible() && c.isEnabled()
+                    && ((JButton) c).getClientProperty(NEW_RECORD) != null) {
+                ((JButton) c).doClick();
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

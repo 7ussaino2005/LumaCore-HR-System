@@ -120,6 +120,7 @@ public class DepartmentFormDialog extends ModalDialog {
         save.addActionListener(e -> save());
         addFooterButton(cancel);
         addFooterButton(save);
+        saveWithKeyboard(save);
     }
 
     /**

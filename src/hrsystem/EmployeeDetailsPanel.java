@@ -22,6 +22,7 @@ public class EmployeeDetailsPanel extends PagePanel {
     private Employee employee;
 
     /** Card holding the employee's information. */
+    private final EmployeeRecordPanel record;
     private final CardPanel card = new CardPanel(new BorderLayout());
 
     /**
@@ -50,15 +51,18 @@ public class EmployeeDetailsPanel extends PagePanel {
         JButton delete = actionButton("Delete", SidebarIcon.TRASH, UITheme.ButtonStyle.DANGER);
         delete.setPreferredSize(new java.awt.Dimension(126, 46));
         delete.addActionListener(e -> deleteEmployee());
-        buttons.add(edit);
-        buttons.add(delete);
+        buttons.add(gate(edit, UserAccount.Permission.EDIT_EMPLOYEES));
+        buttons.add(gate(delete, UserAccount.Permission.DELETE_EMPLOYEES));
         bar.add(buttons, BorderLayout.EAST);
 
         getContent().add(bar, BorderLayout.NORTH);
         JPanel holder = new JPanel(new BorderLayout());
         holder.setOpaque(false);
         holder.add(card, BorderLayout.NORTH);
-        getContent().add(holder, BorderLayout.CENTER);
+        record = new EmployeeRecordPanel(navigator);
+        record.setBorder(javax.swing.BorderFactory.createEmptyBorder(16, 0, 0, 0));
+        holder.add(record, BorderLayout.CENTER);
+        getContent().add(scrollable(holder), BorderLayout.CENTER);
     }
 
     /**
@@ -97,19 +101,22 @@ public class EmployeeDetailsPanel extends PagePanel {
         } else {
             role = "Staff Member";
         }
+        boolean pay = PageAccess.maySeePay(getSystem(), employee);
         card.removeAll();
-        card.add(profileHeader(new AvatarIcon(employee.getInitials(), 80),
+        card.add(profileHeader(AvatarPainter.of(getSystem().findAccountOf(employee.getEmployeeId()),
+                employee.getFullName(), 80),
                 employee.getFullName(), employee.getFormattedId()), BorderLayout.NORTH);
-        card.add(detailGrid(
+        card.add(detailGrid(4,
                 "Department", department == null ? "Not assigned" : department.getName(),
                 "Position", role,
                 "Gender", employee.getGenderText(),
                 "Location", department == null ? "-" : department.getLocation(),
                 "Address", employee.getAddress(),
-                "Pay Level", "Level " + employee.getPayLevel() + " of " + PayScale.MAX_LEVEL,
-                "Annual Pay", PayScale.formatAmount(employee.getAnnualPay()),
-                "Fortnightly Pay", PayScale.formatAmount(employee.getFortnightlyPay())),
+                "Pay Level", pay ? "Level " + employee.getPayLevel() + " of " + PayScale.MAX_LEVEL : "Restricted",
+                "Annual Pay", pay ? PayScale.formatAmount(employee.getAnnualPay()) : "Restricted",
+                "Fortnightly Pay", pay ? PayScale.formatAmount(employee.getFortnightlyPay()) : "Restricted"),
                 BorderLayout.CENTER);
+        record.show(employee);
         card.revalidate();
         card.repaint();
     }

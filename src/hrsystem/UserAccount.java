@@ -6,8 +6,12 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Set;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -24,10 +28,12 @@ import javax.crypto.spec.PBEKeySpec;
  *
  * <p>Permissions are deny-by-default: a user may do only what the role
  * allows, plus any extra permissions an administrator granted, minus any
- * the administrator removed.</p>
+ * the administrator removed. An extra permission may have an expiry date;
+ * it stops working the day after that date without a restart, because the
+ * effective permissions are worked out again on every check.</p>
  *
  * @author Hussain Alaskari
- * @version 4.0
+ * @version 5.0
  */
 public class UserAccount implements Serializable {
 
@@ -37,12 +43,12 @@ public class UserAccount implements Serializable {
     public enum Permission {
         /** View the employee list and profiles. */
         VIEW_EMPLOYEES("View employees"),
-        /** Add, edit and delete employees and departments. */
-        EDIT_EMPLOYEES("Add / edit employees and departments"),
+        /** Change employees and departments, assign staff and heads. */
+        EDIT_EMPLOYEES("Edit employees and departments"),
         /** See salaries, allowances, IBANs and payroll. */
         VIEW_SALARY("View salary information"),
         /** Run and approve payroll. */
-        MANAGE_PAYROLL("Prepare and approve payroll"),
+        MANAGE_PAYROLL("Prepare and pay payroll"),
         /** Approve or reject leave requests. */
         APPROVE_LEAVE("Approve / reject leave"),
         /** Record leave requests for employees. */
@@ -74,7 +80,21 @@ public class UserAccount implements Serializable {
         /** Change company details, letterhead, stamp and session settings. */
         MANAGE_SETTINGS("Change company settings"),
         /** Create, verify and restore backups. */
-        MANAGE_BACKUPS("Create and restore backups");
+        MANAGE_BACKUPS("Create and restore backups"),
+        // Version 5: separate view, create, delete and approve rights
+        /** Add employees and departments. */
+        ADD_EMPLOYEES("Add employees and departments"),
+        /** Delete employees and departments. */
+        DELETE_EMPLOYEES("Delete employees and departments"),
+        /** See documents and contracts. */
+        VIEW_DOCUMENTS("View documents and contracts"),
+        /** See the attendance register. */
+        VIEW_ATTENDANCE("View attendance records"),
+        /** Approve a payroll run prepared by someone else. */
+        APPROVE_PAYROLL("Approve payroll"),
+        // Version 6
+        /** Publish announcements and awards, answer feedback. */
+        PUBLISH_NEWS("Publish news and awards, answer feedback");
 
         private final String label;
 
@@ -97,6 +117,37 @@ public class UserAccount implements Serializable {
             return label;
         }
     }
+
+    /** State of an account, shown to administrators. */
+    public enum Status {
+        /** Can sign in. */
+        ACTIVE("Active"),
+        /** Switched off, for example before a person starts or after they leave. */
+        INACTIVE("Inactive"),
+        /** Stopped for a time by an administrator. */
+        SUSPENDED("Suspended"),
+        /** Locked by an administrator or after too many wrong passwords. */
+        LOCKED("Locked");
+
+        private final String label;
+
+        Status(String label) {
+            this.label = label;
+        }
+
+        /** @return display label */
+        public String getLabel() {
+            return label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    /** Version of the permission list; older accounts are upgraded on load. */
+    private static final int PERMISSION_MODEL = 5;
 
     /** Iterations of the legacy (version 3) SHA-256 hash. */
     private static final int LEGACY_ITERATIONS = 20000;
@@ -150,6 +201,26 @@ public class UserAccount implements Serializable {
     /** Last failed sign-in attempt. */
     private LocalDateTime lastFailedLogin;
 
+    // ---- Version 5 fields (null / false / 0 in older accounts) ----
+
+    /** True while an administrator has suspended the account. */
+    private boolean suspended;
+
+    /** True while an administrator has locked the account. */
+    private boolean adminLocked;
+
+    /** Last day on which a temporary extra permission works. */
+    private EnumMap<Permission, LocalDate> expiries;
+
+    /** Personal settings (null in accounts saved before version 6). */
+    private UserPreferences preferences;
+
+    /** The part of the profile written by the user (null before version 6). */
+    private UserProfile profile;
+
+    /** Permission list version these grants were saved with. */
+    private int permissionModel;
+
     /**
      * Name: UserAccount Constructor
      * Purpose: Creates an active account.
@@ -178,7 +249,73 @@ public class UserAccount implements Serializable {
         this.employeeId = employeeId;
         this.active = true;
         this.createdAt = LocalDateTime.now();
+        this.permissionModel = PERMISSION_MODEL;
         setPassword(password);
+    }
+
+    /**
+     * Name: createInitial
+     * Purpose: Creates an account with an initial password that the user
+     * must replace at the first sign-in.
+     *
+     * @param username unique sign-in name
+     * @param displayName name shown in the program
+     * @param role the role
+     * @param password the initial password
+     * @param employeeId linked employee ID
+     * @return the new account
+     */
+    static UserAccount createInitial(String username, String displayName, HrTypes.Role role,
+            String password, int employeeId) {
+        String problem = checkPasswordStrength(password);
+        if (problem != null) {
+            throw new IllegalArgumentException(problem);
+        }
+        UserAccount account = new UserAccount(username, displayName, role, password, employeeId);
+        account.mustChangePassword = true;
+        return account;
+    }
+
+    /**
+     * Name: readObject
+     * Purpose: Loads an account and upgrades permissions saved before
+     * version 5. Some version 4 permissions were split in two, so a
+     * personal grant or removal is copied to the new half as well. The
+     * password hash is never touched.
+     *
+     * @param in the stream being read
+     * @throws java.io.IOException if reading fails
+     * @throws ClassNotFoundException if a class is missing
+     */
+    private void readObject(java.io.ObjectInputStream in) throws java.io.IOException, ClassNotFoundException {
+        in.defaultReadObject();
+        if (permissionModel < PERMISSION_MODEL) {
+            if (role == HrTypes.Role.EMPLOYEE) {
+                // version 4 ignored extra permissions on self-service
+                // accounts, so an old leftover must not become active now
+                granted = null;
+            }
+            split(granted);
+            split(revoked);
+            permissionModel = PERMISSION_MODEL;
+        }
+    }
+
+    private static void split(EnumSet<Permission> set) {
+        if (set == null) {
+            return;
+        }
+        if (set.contains(Permission.EDIT_EMPLOYEES)) {
+            set.add(Permission.ADD_EMPLOYEES);
+            set.add(Permission.DELETE_EMPLOYEES);
+        }
+        if (set.contains(Permission.MANAGE_PAYROLL)) {
+            set.add(Permission.APPROVE_PAYROLL);
+        }
+        if (set.contains(Permission.VIEW_EMPLOYEES)) {
+            set.add(Permission.VIEW_DOCUMENTS);
+            set.add(Permission.VIEW_ATTENDANCE);
+        }
     }
 
     /**
@@ -308,7 +445,20 @@ public class UserAccount implements Serializable {
      * @return true if the sign-in may continue
      */
     public boolean checkPassword(String password) {
-        if (!active || isLocked() || password == null) {
+        return checkPassword(password, MAX_ATTEMPTS, LOCK_MINUTES);
+    }
+
+    /**
+     * Name: checkPassword
+     * Purpose: As above, with the sign-in rules of the company.
+     *
+     * @param password the password typed
+     * @param attempts wrong passwords before the account locks
+     * @param minutes lock time
+     * @return true if the sign-in may continue
+     */
+    boolean checkPassword(String password, int attempts, int minutes) {
+        if (!isActive() || isLocked() || password == null) {
             return false;
         }
         boolean ok = matches(password);
@@ -322,8 +472,8 @@ public class UserAccount implements Serializable {
             }
         } else {
             lastFailedLogin = LocalDateTime.now();
-            if (++failedAttempts >= MAX_ATTEMPTS) {
-                lockedUntil = LocalDateTime.now().plusMinutes(LOCK_MINUTES);
+            if (++failedAttempts >= attempts) {
+                lockedUntil = LocalDateTime.now().plusMinutes(minutes);
                 failedAttempts = 0;
             }
         }
@@ -332,12 +482,74 @@ public class UserAccount implements Serializable {
 
     /**
      * Name: isLocked
-     * Purpose: Tells whether the account is locked after failed sign-ins.
+     * Purpose: Tells whether the account is locked, either by an
+     * administrator or for a short time after failed sign-ins.
      *
      * @return true if locked now
      */
     public boolean isLocked() {
-        return lockedUntil != null && LocalDateTime.now().isBefore(lockedUntil);
+        return adminLocked || (lockedUntil != null && LocalDateTime.now().isBefore(lockedUntil));
+    }
+
+    /** @return true if an administrator locked the account */
+    public boolean isAdminLocked() {
+        return adminLocked;
+    }
+
+    /**
+     * Name: lock
+     * Purpose: Locks the account until an administrator unlocks it.
+     */
+    void lock() {
+        adminLocked = true;
+    }
+
+    /** @return personal settings, created on first use */
+    public UserPreferences getPreferences() {
+        if (preferences == null) {
+            preferences = new UserPreferences();
+        }
+        return preferences;
+    }
+
+    /** @return the user's own profile, created on first use */
+    public UserProfile getProfile() {
+        if (profile == null) {
+            profile = new UserProfile();
+        }
+        return profile;
+    }
+
+    /**
+     * Name: getStatus
+     * Purpose: Returns the state of the account.
+     *
+     * @return the status
+     */
+    public Status getStatus() {
+        if (!active) {
+            return Status.INACTIVE;
+        }
+        if (suspended) {
+            return Status.SUSPENDED;
+        }
+        return isLocked() ? Status.LOCKED : Status.ACTIVE;
+    }
+
+    /**
+     * Name: setStatus
+     * Purpose: Changes the state of the account.
+     *
+     * @param status the new status
+     */
+    void setStatus(Status status) {
+        active = status != Status.INACTIVE;
+        suspended = status == Status.SUSPENDED;
+        if (status == Status.LOCKED) {
+            lock();
+        } else if (status == Status.ACTIVE) {
+            unlock();
+        }
     }
 
     /**
@@ -345,6 +557,7 @@ public class UserAccount implements Serializable {
      * Purpose: Clears a lock and the failed-attempt counter.
      */
     public void unlock() {
+        adminLocked = false;
         lockedUntil = null;
         failedAttempts = 0;
     }
@@ -367,23 +580,27 @@ public class UserAccount implements Serializable {
                         Permission.MANAGE_SETTINGS, Permission.MANAGE_BACKUPS));
             case HR_OFFICER:
                 return EnumSet.of(Permission.VIEW_EMPLOYEES, Permission.EDIT_EMPLOYEES,
-                        Permission.MANAGE_LEAVE, Permission.MANAGE_ATTENDANCE,
-                        Permission.MANAGE_DISCIPLINE, Permission.MANAGE_RECORDS,
-                        Permission.ISSUE_LETTERS, Permission.MANAGE_FLEET, Permission.EXPORT);
+                        Permission.ADD_EMPLOYEES, Permission.DELETE_EMPLOYEES,
+                        Permission.VIEW_DOCUMENTS, Permission.VIEW_ATTENDANCE, Permission.MANAGE_LEAVE,
+                        Permission.MANAGE_ATTENDANCE, Permission.MANAGE_DISCIPLINE, Permission.MANAGE_RECORDS,
+                        Permission.ISSUE_LETTERS, Permission.MANAGE_FLEET, Permission.EXPORT,
+                        Permission.PUBLISH_NEWS);
             case PAYROLL_OFFICER:
                 return EnumSet.of(Permission.VIEW_EMPLOYEES, Permission.VIEW_SALARY,
-                        Permission.MANAGE_PAYROLL, Permission.MANAGE_ATTENDANCE,
+                        Permission.MANAGE_PAYROLL, Permission.APPROVE_PAYROLL,
+                        Permission.VIEW_ATTENDANCE, Permission.MANAGE_ATTENDANCE,
                         Permission.ISSUE_LETTERS, Permission.EXPORT);
             case DEPARTMENT_MANAGER:
                 return EnumSet.of(Permission.VIEW_EMPLOYEES, Permission.APPROVE_LEAVE,
-                        Permission.MANAGE_ATTENDANCE);
+                        Permission.VIEW_ATTENDANCE, Permission.MANAGE_ATTENDANCE);
             case INVESTIGATION_OFFICER:
                 return EnumSet.of(Permission.VIEW_EMPLOYEES, Permission.INVESTIGATE);
             case COMPLIANCE_OFFICER:
-                return EnumSet.of(Permission.VIEW_EMPLOYEES, Permission.MANAGE_POLICIES,
-                        Permission.VIEW_AUDIT, Permission.EXPORT);
+                return EnumSet.of(Permission.VIEW_EMPLOYEES, Permission.VIEW_DOCUMENTS,
+                        Permission.MANAGE_POLICIES, Permission.VIEW_AUDIT, Permission.EXPORT);
             case AUDITOR:
-                return EnumSet.of(Permission.VIEW_EMPLOYEES, Permission.VIEW_AUDIT);
+                return EnumSet.of(Permission.VIEW_EMPLOYEES, Permission.VIEW_DOCUMENTS,
+                        Permission.VIEW_ATTENDANCE, Permission.VIEW_AUDIT);
             case EMPLOYEE:
             default:
                 return EnumSet.noneOf(Permission.class);
@@ -401,16 +618,43 @@ public class UserAccount implements Serializable {
         EnumSet<Permission> set = EnumSet.noneOf(Permission.class);
         set.addAll(permissions(role));
         if (granted != null) {
-            set.addAll(granted);
+            for (Permission p : granted) {
+                if (!isExpired(p)) {
+                    set.add(p);
+                }
+            }
         }
         if (revoked != null) {
             set.removeAll(revoked);
         }
-        if (role == HrTypes.Role.EMPLOYEE) {
-            // Self-service accounts never receive staff permissions
-            set.clear();
-        }
         return set;
+    }
+
+    private boolean isExpired(Permission p) {
+        LocalDate last = expiries == null ? null : expiries.get(p);
+        return last != null && HrDates.today().isAfter(last);
+    }
+
+    /**
+     * Name: getExpiries
+     * Purpose: Returns the last day of each temporary extra permission,
+     * including those that have already ended.
+     *
+     * @return read-only map
+     */
+    public Map<Permission, LocalDate> getExpiries() {
+        return expiries == null ? Collections.<Permission, LocalDate>emptyMap()
+                : Collections.unmodifiableMap(expiries);
+    }
+
+    /** @return a copy of the permissions given on top of the role */
+    public Set<Permission> getGranted() {
+        return granted == null ? EnumSet.noneOf(Permission.class) : EnumSet.copyOf(granted);
+    }
+
+    /** @return a copy of the role permissions taken away from this user */
+    public Set<Permission> getRevoked() {
+        return revoked == null ? EnumSet.noneOf(Permission.class) : EnumSet.copyOf(revoked);
     }
 
     /**
@@ -421,12 +665,29 @@ public class UserAccount implements Serializable {
      * @param wanted the permissions this user should have
      */
     public void setCustomPermissions(Set<Permission> wanted) {
+        setCustomPermissions(wanted, Collections.<Permission, LocalDate>emptyMap());
+    }
+
+    /**
+     * Name: setCustomPermissions
+     * Purpose: As above, with an optional last day for each extra
+     * permission. A date on a permission that the role already has is
+     * ignored, because role permissions do not expire.
+     *
+     * @param wanted the permissions this user should have
+     * @param lastDays last day per temporary permission
+     */
+    public void setCustomPermissions(Set<Permission> wanted, Map<Permission, LocalDate> lastDays) {
+        expiries = new EnumMap<>(Permission.class);
         Set<Permission> base = permissions(role);
         granted = EnumSet.noneOf(Permission.class);
         revoked = EnumSet.noneOf(Permission.class);
         for (Permission p : Permission.values()) {
             if (wanted.contains(p) && !base.contains(p)) {
                 granted.add(p);
+                if (lastDays.get(p) != null) {
+                    expiries.put(p, lastDays.get(p));
+                }
             } else if (!wanted.contains(p) && base.contains(p)) {
                 revoked.add(p);
             }
@@ -451,7 +712,7 @@ public class UserAccount implements Serializable {
      * @return true if allowed
      */
     public boolean can(Permission permission) {
-        return active && getEffectivePermissions().contains(permission);
+        return isActive() && getEffectivePermissions().contains(permission);
     }
 
     public String getUsername() {
@@ -470,8 +731,9 @@ public class UserAccount implements Serializable {
         return employeeId;
     }
 
+    /** @return true if the account is neither switched off nor suspended */
     public boolean isActive() {
-        return active;
+        return active && !suspended;
     }
 
     public LocalDateTime getLastLogin() {
@@ -515,6 +777,13 @@ public class UserAccount implements Serializable {
         this.role = role;
         this.employeeId = employeeId;
         this.active = active;
+        if (granted != null) {
+            // keep only real differences from the (possibly new) role
+            granted.removeAll(permissions(role));
+        }
+        if (revoked != null) {
+            revoked.retainAll(permissions(role));
+        }
     }
 
     @Override

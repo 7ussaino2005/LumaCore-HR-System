@@ -83,8 +83,8 @@ public class DepartmentDetailsPanel extends PagePanel {
         delete.setPreferredSize(new Dimension(126, 46));
         delete.addActionListener(e -> deleteDepartment());
         buttons.add(staff);
-        buttons.add(edit);
-        buttons.add(delete);
+        buttons.add(gate(edit, UserAccount.Permission.EDIT_EMPLOYEES));
+        buttons.add(gate(delete, UserAccount.Permission.DELETE_EMPLOYEES));
         bar.add(buttons, BorderLayout.EAST);
         getContent().add(bar, BorderLayout.NORTH);
 
@@ -93,7 +93,7 @@ public class DepartmentDetailsPanel extends PagePanel {
         stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
         stack.add(infoCard);
         stack.add(javax.swing.Box.createVerticalStrut(20));
-        stack.add(buildManageCard());
+        stack.add(gate(buildManageCard(), UserAccount.Permission.EDIT_EMPLOYEES));
 
         JPanel holder = new JPanel(new BorderLayout());
         holder.setOpaque(false);
@@ -216,6 +216,7 @@ public class DepartmentDetailsPanel extends PagePanel {
             return;
         }
         Employee head = department.getHead();
+        boolean pay = can(UserAccount.Permission.VIEW_SALARY);
         infoCard.removeAll();
         infoCard.add(profileHeader(new AvatarIcon(SidebarIcon.of(SidebarIcon.USERS,
                 UITheme.PRIMARY, 38), 80, UITheme.PRIMARY_SOFT), department.getName(),
@@ -225,9 +226,9 @@ public class DepartmentDetailsPanel extends PagePanel {
                 "Department Head", head == null ? "No head assigned" : head.getFullName()
                 + " (" + head.getFormattedId() + ")",
                 "Employees", String.valueOf(department.getEmployeeCount()),
-                "Fortnightly Payroll", PayScale.formatAmount(department.getFortnightlyTotal()),
-                "Annual Payroll", PayScale.formatAmount(department.getAnnualTotal()),
-                "Average Annual Pay", department.getEmployeeCount() == 0 ? "-"
+                "Fortnightly Payroll", !pay ? "Restricted" : PayScale.formatAmount(department.getFortnightlyTotal()),
+                "Annual Payroll", !pay ? "Restricted" : PayScale.formatAmount(department.getAnnualTotal()),
+                "Average Annual Pay", !pay ? "Restricted" : department.getEmployeeCount() == 0 ? "-"
                 : PayScale.formatAmount(department.getAnnualTotal()
                         / department.getEmployeeCount())), BorderLayout.CENTER);
         infoCard.revalidate();

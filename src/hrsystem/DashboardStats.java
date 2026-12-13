@@ -43,7 +43,7 @@ public class DashboardStats {
     /** @return employees currently employed (any active status) */
     public List<Employee> getEmployed() {
         List<Employee> list = new ArrayList<>();
-        for (Employee e : system.getEmployees()) {
+        for (Employee e : system.getEmployeesInScope()) {
             if (e.getStatus().isEmployed()) {
                 list.add(e);
             }
@@ -58,7 +58,7 @@ public class DashboardStats {
 
     /** @return number of separated or archived employees still on file */
     public int getInactiveCount() {
-        return system.getEmployees().size() - getHeadcount();
+        return system.getEmployeesInScope().size() - getHeadcount();
     }
 
     /**
@@ -69,7 +69,7 @@ public class DashboardStats {
      */
     public Map<HrTypes.EmploymentStatus, Integer> getStatusCounts() {
         Map<HrTypes.EmploymentStatus, Integer> map = new EnumMap<>(HrTypes.EmploymentStatus.class);
-        for (Employee e : system.getEmployees()) {
+        for (Employee e : system.getEmployeesInScope()) {
             HrTypes.EmploymentStatus s = leave.effectiveStatus(e);
             map.put(s, map.getOrDefault(s, 0) + 1);
         }
@@ -114,6 +114,40 @@ public class DashboardStats {
             }
         }
         return map;
+    }
+
+    /**
+     * Name: getForeignNationalities
+     * Purpose: Counts employed staff who are not Bahraini by their exact
+     * nationality, largest first.
+     *
+     * @param max most lines to return; the rest is added up in one line
+     * @return nationality to count
+     */
+    public Map<String, Integer> getForeignNationalities(int max) {
+        Map<String, Integer> counts = new java.util.TreeMap<>();
+        for (Employee e : getEmployed()) {
+            EmployeeProfile p = e.getProfile();
+            if (p.getNationality() != HrTypes.Nationality.BAHRAINI) {
+                String country = Nationalities.normalise(p.getCountryOfNationality());
+                counts.merge(country == null || country.trim().isEmpty() ? "Not recorded" : country, 1, Integer::sum);
+            }
+        }
+        List<Map.Entry<String, Integer>> order = new ArrayList<>(counts.entrySet());
+        order.sort((a, b) -> b.getValue() - a.getValue());
+        Map<String, Integer> result = new LinkedHashMap<>();
+        int rest = 0;
+        for (int i = 0; i < order.size(); i++) {
+            if (i < max - 1 || order.size() <= max) {
+                result.put(order.get(i).getKey(), order.get(i).getValue());
+            } else {
+                rest += order.get(i).getValue();
+            }
+        }
+        if (rest > 0) {
+            result.put("All others", rest);
+        }
+        return result;
     }
 
     /** @return percentage of employed staff who are Bahraini */
@@ -249,7 +283,7 @@ public class DashboardStats {
         LocalDate first = month.atDay(1);
         LocalDate last = month.atEndOfMonth();
         double total = 0;
-        for (Employee e : system.getEmployees()) {
+        for (Employee e : system.getEmployeesInScope()) {
             EmployeeProfile p = e.getProfile();
             if (p.getStatus() == HrTypes.EmploymentStatus.ARCHIVED
                     || (p.getHireDate() != null && p.getHireDate().isAfter(last))

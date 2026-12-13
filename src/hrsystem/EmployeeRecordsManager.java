@@ -35,6 +35,7 @@ public class EmployeeRecordsManager {
 
     private Employee edit(int employeeId) {
         system.require(UserAccount.Permission.EDIT_EMPLOYEES);
+        system.requireScope(employeeId);
         return system.findEmployeeOrThrow(employeeId);
     }
 

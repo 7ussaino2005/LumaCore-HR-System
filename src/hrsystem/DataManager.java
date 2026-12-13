@@ -192,6 +192,30 @@ public class DataManager {
     }
 
     /**
+     * Name: cleanStartFor
+     * Purpose: Clean Start for the signed-in System Administrator. The
+     * audit log of the replaced data is kept.
+     *
+     * @param current the system that is replaced
+     * @return the new HR system
+     * @throws SecurityException for every other user
+     */
+    HrSystem cleanStartFor(HrSystem current) {
+        UserAccount user = current.getCurrentUser();
+        if (PreviewMode.isActive() || user == null || !user.isActive() || user.getRole() != HrTypes.Role.ADMIN) {
+            current.audit("DENIED", "SYSTEM", "Attempted Clean Start");
+            throw new SecurityException("Only a System Administrator can use Clean Start.");
+        }
+        current.audit("DELETE", "SYSTEM", "Clean Start requested");
+        HrSystem fresh = cleanStart();
+        String message = lastMessage;
+        fresh.keepAuditOf(current);
+        saveSystem(fresh);
+        lastMessage = message;
+        return fresh;
+    }
+
+    /**
      * Name: cleanStart
      * Purpose: Builds a brand new system from startup.txt and saves
      * it, replacing any previously saved data. If the startup file
@@ -205,6 +229,7 @@ public class DataManager {
         try {
             system = loadStartupData();
             int seeded = DemoDataSeeder.seed(system);
+            SampleProfiles.fill(system);
             message = lastMessage + (seeded > 0 ? " Sample HR details were generated for "
                     + seeded + " employees." : "");
         } catch (FileNotFoundException exception) {
@@ -332,6 +357,10 @@ public class DataManager {
         if (system == null) {
             throw new NullPointerException("HR system cannot be null.");
         }
+        if (PreviewMode.isActive()) {
+            lastMessage = PreviewMode.MESSAGE;
+            return false;
+        }
         File folder = dataFile.getAbsoluteFile().getParentFile();
         File tmp = new File(folder, "." + dataFile.getName() + ".tmp");
         try {
@@ -375,6 +404,10 @@ public class DataManager {
             int joined = DemoDataSeeder.assignMissingJoinDates(system);
             if (joined > 0) {
                 lastMessage += " Join date added for " + joined + " sample employees.";
+            }
+            int pictures = SampleProfiles.fill(system);
+            if (pictures > 0) {
+                lastMessage += " Sample pictures and biographies added to " + pictures + " profiles.";
             }
             return system;
         } catch (FileNotFoundException exception) {

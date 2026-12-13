@@ -1,6 +1,23 @@
 package hrsystem;
 
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JProgressBar;
+import javax.swing.JToggleButton;
+import javax.swing.SwingConstants;
+import javax.swing.SwingWorker;
 
 /**
  * Name: LoginFrame
@@ -22,6 +39,15 @@ public class LoginFrame extends javax.swing.JFrame {
 
     /** Checks log-in details and remembers the username. */
     private final LoginManager loginManager = new LoginManager();
+
+    /** Seconds before the photo changes. */
+    private static final int PHOTO_SECONDS = 45;
+
+    /** Moving bar while the password is checked. */
+    private final JProgressBar progress = new JProgressBar();
+
+    /** True while the password is checked. */
+    private boolean working;
 
     /** The HR system, or null until it is loaded. */
     private HrSystem system;
@@ -49,8 +75,10 @@ public class LoginFrame extends javax.swing.JFrame {
         }
         this.dataManager = dataManager;
         this.system = system;
+        UITheme.apply(RoleTheme.of(null));
         initComponents();
         applyStyle();
+        buildSplitScreen();
     }
 
     /**
@@ -61,8 +89,8 @@ public class LoginFrame extends javax.swing.JFrame {
     private void applyStyle() {
         UITheme.styleLabel(titleLabel, Font.BOLD, 26, UITheme.TEXT);
         UITheme.styleLabel(subtitleLabel, Font.PLAIN, 15, UITheme.TEXT_MUTED);
-        UITheme.styleLabel(usernameLabel, Font.PLAIN, 14, new java.awt.Color(55, 65, 81));
-        UITheme.styleLabel(passwordLabel, Font.PLAIN, 14, new java.awt.Color(55, 65, 81));
+        UITheme.styleLabel(usernameLabel, Font.PLAIN, 14, UITheme.TEXT);
+        UITheme.styleLabel(passwordLabel, Font.PLAIN, 14, UITheme.TEXT);
         UITheme.styleLabel(footerLabel, Font.PLAIN, 12, UITheme.PLACEHOLDER);
         UITheme.styleLabel(errorLabel, Font.PLAIN, 13, UITheme.DANGER);
         UITheme.styleTextField(usernameField, "Enter your username",
@@ -112,37 +140,203 @@ public class LoginFrame extends javax.swing.JFrame {
      * when they are correct; otherwise shows an error under the fields.
      */
     private void attemptLogin() {
+        if (working) {
+            return;
+        }
         String username = usernameField.getText();
         String password = new String(passwordField.getPassword());
-        if (username.trim().isEmpty() || password.isEmpty()) {
-            showLoginError("Please enter your username and password.");
+        if (username.trim().isEmpty()) {
+            showLoginError("Enter your username.", usernameField);
             return;
         }
-        if (system == null) {
-            system = dataManager.loadData();
-        }
-        UserAccount account;
-        try {
-            account = loginManager.authenticate(system, username, password);
-        } catch (SecurityException exception) {
-            dataManager.saveSystem(system);
-            showLoginError(exception.getMessage());
-            passwordField.setText("");
-            passwordField.requestFocusInWindow();
+        if (password.isEmpty()) {
+            showLoginError("Enter your password.", passwordField);
             return;
         }
+        // checking a password takes a moment on purpose, so it runs in the
+        // background while the window shows that it is busy
+        setWorking(true);
+        new SwingWorker<UserAccount, Void>() {
+            @Override
+            protected UserAccount doInBackground() {
+                if (system == null) {
+                    system = dataManager.loadData();
+                }
+                return loginManager.authenticate(system, username, password);
+            }
+
+            @Override
+            protected void done() {
+                setWorking(false);
+                try {
+                    signedIn(get(), username);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException exception) {
+                    if (system != null) {
+                        dataManager.saveSystem(system);
+                    }
+                    Throwable cause = exception.getCause();
+                    showLoginError(cause instanceof SecurityException ? cause.getMessage()
+                            : "The program could not sign you in: " + cause.getMessage(), null);
+                    passwordField.setText("");
+                    passwordField.requestFocusInWindow();
+                }
+            }
+        }.execute();
+    }
+
+    /** Opens the dashboard after a correct password. */
+    private void signedIn(UserAccount account, String username) {
         loginManager.setRememberedUsername(rememberCheckBox.isSelected() ? username : null);
         if (account.isMustChangePassword() && !AccountDialogs.forcedChange(this, system, account)) {
             system.audit("LOGOUT", "USER " + account.getUsername(), "Password change after reset was cancelled");
             system.setCurrentUser(null);
             dataManager.saveSystem(system);
             passwordField.setText("");
-            showLoginError("You must choose a new password before you can continue.");
+            showLoginError("You must choose a new password before you can continue.", passwordField);
             return;
         }
         dataManager.saveSystem(system);
         new DashboardFrame(dataManager, system, account.getDisplayName()).setVisible(true);
         dispose();
+    }
+
+    private void setWorking(boolean busy) {
+        working = busy;
+        loginButton.setText(busy ? "Signing in..." : "Log in");
+        loginButton.setEnabled(!busy);
+        usernameField.setEnabled(!busy);
+        passwordField.setEnabled(!busy);
+        progress.setVisible(busy);
+    }
+
+    /**
+     * Name: buildSplitScreen
+     * Purpose: Arranges the components of the GUI Builder in a split
+     * screen: a company photo on 60% of the window and the form on 40%.
+     * The photos are general, so they say nothing about the role of a user.
+     */
+    private void buildSplitScreen() {
+        PhotoPanel photo = new PhotoPanel(new BorderLayout(), 0);
+        photo.rotate(Wallpapers.LOGIN, PHOTO_SECONDS, true);
+        JPanel words = new JPanel();
+        words.setOpaque(false);
+        words.setLayout(new BoxLayout(words, BoxLayout.Y_AXIS));
+        words.setBorder(BorderFactory.createEmptyBorder(0, 48, 48, 48));
+        words.add(UITheme.label("<html><div style='width:260px'>Welcome to LumaCore</div></html>", Font.BOLD, 34,
+                Color.WHITE));
+        words.add(Box.createVerticalStrut(10));
+        words.add(UITheme.label("<html><div style='width:300px'>People, pay and policies of LumaCore Engineering "
+                + "in one secure place.</div></html>", Font.PLAIN, 16, new Color(0xE5E7EB)));
+        words.add(Box.createVerticalStrut(18));
+        words.add(UITheme.label("Manama, Kingdom of Bahrain", Font.PLAIN, 13, new Color(0xCBD5E1)));
+        photo.add(words, BorderLayout.SOUTH);
+        JButton credits = UITheme.button("Photo credits", UITheme.ButtonStyle.LINK);
+        credits.setToolTipText("Sources and licences of the photos");
+        credits.addActionListener(e -> new DocumentTextDialog(this, "Photo Credits", Wallpapers.credits()).open());
+
+        JPanel form = new JPanel();
+        form.setOpaque(false);
+        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        form.setPreferredSize(new Dimension(380, 600));
+        titleLabel.setText("Sign in");
+        subtitleLabel.setText("Use the account you received from HR.");
+        UITheme.styleLabel(titleLabel, Font.BOLD, 30, UITheme.TEXT);
+        errorLabel.setVerticalAlignment(SwingConstants.TOP);
+        JPanel passwordRow = new JPanel(new BorderLayout(8, 0));
+        passwordRow.setOpaque(false);
+        passwordRow.add(passwordField, BorderLayout.CENTER);
+        JToggleButton show = new JToggleButton("Show");
+        UITheme.styleButton(show, UITheme.ButtonStyle.SECONDARY);
+        show.setToolTipText("Show or hide the password");
+        show.setPreferredSize(new Dimension(74, 46));
+        char hidden = passwordField.getEchoChar();
+        show.addActionListener(e -> {
+            passwordField.setEchoChar(show.isSelected() ? (char) 0 : hidden);
+            show.setText(show.isSelected() ? "Hide" : "Show");
+        });
+        passwordRow.add(show, BorderLayout.EAST);
+        JPanel options = new JPanel(new BorderLayout());
+        options.setOpaque(false);
+        rememberCheckBox.setText("Remember my username");
+        options.add(rememberCheckBox, BorderLayout.WEST);
+        options.add(forgotButton, BorderLayout.EAST);
+        progress.setIndeterminate(true);
+        progress.setVisible(false);
+        progress.setBorderPainted(false);
+        progress.setForeground(UITheme.PRIMARY);
+        progress.setBackground(UITheme.BORDER);
+
+        stack(form, logoLabel, 60, 34);
+        stack(form, titleLabel, 38, 6);
+        stack(form, subtitleLabel, 22, 26);
+        stack(form, usernameLabel, 20, 6);
+        stack(form, usernameField, 46, 16);
+        stack(form, passwordLabel, 20, 6);
+        stack(form, passwordRow, 46, 12);
+        stack(form, options, 30, 8);
+        stack(form, errorLabel, 40, 6);
+        stack(form, loginButton, 48, 6);
+        stack(form, progress, 4, 8);
+        stack(form, exitButton, 44, 0);
+
+        JPanel side = new JPanel(new GridBagLayout());
+        side.setBackground(UITheme.SURFACE);
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = 0;
+        c.weighty = 1;
+        side.add(form, c);
+        c.gridy = 1;
+        c.weighty = 0;
+        c.insets = new Insets(0, 0, 2, 0);
+        side.add(credits, c);
+        c.gridy = 2;
+        c.insets = new Insets(0, 0, 18, 0);
+        side.add(footerLabel, c);
+
+        getContentPane().remove(backgroundPanel);
+        getContentPane().add(new SplitPanel(photo, side), BorderLayout.CENTER);
+        java.awt.Rectangle screen = getGraphicsConfiguration().getBounds();
+        setMinimumSize(new Dimension(900, 720));
+        setSize(Math.min(1240, screen.width - 40), Math.min(800, screen.height - 60));
+        setLocationRelativeTo(null);
+    }
+
+    private static void stack(JPanel form, JComponent part, int height, int gap) {
+        part.setAlignmentX(LEFT_ALIGNMENT);
+        if (part instanceof JLabel) {
+            ((JLabel) part).setHorizontalAlignment(SwingConstants.LEFT);
+        }
+        part.setPreferredSize(new Dimension(380, height));
+        part.setMinimumSize(new Dimension(380, height));
+        part.setMaximumSize(new Dimension(380, height));
+        form.add(part);
+        form.add(Box.createVerticalStrut(gap));
+    }
+
+    /** Places the photo on 60% of the width; the form keeps enough room. */
+    private static final class SplitPanel extends JPanel {
+
+        private static final long serialVersionUID = 1L;
+
+        private final JComponent photo;
+        private final JComponent form;
+
+        SplitPanel(JComponent photo, JComponent form) {
+            super(null);
+            this.photo = photo;
+            this.form = form;
+            add(photo);
+            add(form);
+        }
+
+        @Override
+        public void doLayout() {
+            int side = Math.max(440, getWidth() * 40 / 100);
+            photo.setBounds(0, 0, getWidth() - side, getHeight());
+            form.setBounds(getWidth() - side, 0, side, getHeight());
+        }
     }
 
     /**
@@ -163,12 +357,16 @@ public class LoginFrame extends javax.swing.JFrame {
      * the fields in red.
      *
      * @param message the message to show
+     * @param wrong the field to correct, or null for both
      */
-    private void showLoginError(String message) {
+    private void showLoginError(String message, JComponent wrong) {
         errorLabel.setIcon(SidebarIcon.of(SidebarIcon.ALERT, UITheme.DANGER, 16));
-        errorLabel.setText(message);
-        UITheme.setInvalid(usernameField, true);
-        UITheme.setInvalid(passwordField, true);
+        errorLabel.setText("<html><div style='width:260px'>" + ModalDialog.escape(message) + "</div></html>");
+        UITheme.setInvalid(usernameField, wrong != passwordField);
+        UITheme.setInvalid(passwordField, wrong != usernameField);
+        if (wrong != null) {
+            wrong.requestFocusInWindow();
+        }
     }
 
     /**

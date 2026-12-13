@@ -70,8 +70,8 @@ public class LettersPanel extends PagePanel {
                 Comparator.comparing(IssuedLetter::isRevoked), l -> l.isRevoked() ? "Revoked" : "Valid");
         table.addFilter("All Letter Types", Arrays.asList(IssuedLetter.Type.values()), (l, t) -> l.getType() == t);
         table.onClick(this::openLetter);
-        table.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
-                "Letter register", table.exportRows()));
+        gate(table.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
+                "Letter register", table.exportRows())), UserAccount.Permission.EXPORT);
         getContent().add(table, BorderLayout.CENTER);
     }
 
@@ -85,10 +85,17 @@ public class LettersPanel extends PagePanel {
     }
 
     @Override
+    protected boolean isSelfService() {
+        return PageAccess.isPersonal(getSystem(), "letters");
+    }
+
+    @Override
     public void refresh() {
         boolean staff = can(UserAccount.Permission.ISSUE_LETTERS) && !isSelfService();
         setTitle(staff ? "Letters & Certificates" : "My Letters");
         issue.setText(staff ? "Issue Letter" : "Request Letter");
+        issue.setPreferredSize(new java.awt.Dimension(170, 46));
+        requests.setPreferredSize(new java.awt.Dimension(170, 46));
         verify.setVisible(staff);
         int pending = 0;
         for (IssuedLetter.Request r : manager().getVisibleRequests()) {
@@ -102,7 +109,7 @@ public class LettersPanel extends PagePanel {
 
     private List<Employee> employees() {
         List<Employee> list = new ArrayList<>();
-        for (Employee e : getSystem().getEmployees()) {
+        for (Employee e : getSystem().getEmployeesInScope()) {
             if (getSystem().isInScope(e.getEmployeeId())) {
                 list.add(e);
             }

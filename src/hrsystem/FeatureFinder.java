@@ -4,8 +4,6 @@ import java.awt.Dimension;
 import java.awt.Window;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -19,17 +17,44 @@ import javax.swing.event.DocumentListener;
 
 /**
  * Name: FeatureFinder
- * Purpose: Small search dialog (Ctrl+K / Cmd+K) that finds any page or
- * action the signed-in user may use by typing part of its name or a
- * keyword, e.g. "salary", "car" or "password". Only features the user is
- * allowed to open are listed.
+ * Purpose: Search window (Ctrl+K / Cmd+K) for pages, actions, people,
+ * departments, documents, news and requests. Only things the signed-in
+ * user is allowed to open are listed.
  *
  * @author Hussain Alaskari
- * @version 4.0
+ * @version 6.0
  */
 public class FeatureFinder extends ModalDialog {
 
     private static final long serialVersionUID = 1L;
+
+    /** Every page: key, name and search words. */
+    static final String[][] PAGES = {
+        {"dashboard", "Dashboard", "home overview charts"}, {"profile", "My Profile", "biography picture avatar cover"},
+        {"notifications", "Notifications", "alerts expiry reminders"},
+        {"calendar", "Calendar", "events meetings holidays birthdays"},
+        {"news", "News & Events", "announcements policy notice"}, {"people", "People", "directory colleagues teams chart"},
+        {"recognition", "Recognition", "employee of the month award badge thank"},
+        {"feedback", "Feedback", "suggestion idea improvement"},
+        {"myAttendance", "My Attendance", "late absent check in"},
+        {"settings", "Settings", "theme colour dark light password privacy text size"},
+        {"approvals", "Approvals", "decide requests waiting"}, {"joining", "New Employees", "checklist onboarding"},
+        {"employees", "Employees", "staff directory record"}, {"departments", "Departments", "units teams"},
+        {"staff", "Staff List", "department list"}, {"documents", "Documents", "contracts cpr passport visa expiry"},
+        {"letters", "Letters", "salary certificate employment experience noc no objection bank transfer letter"},
+        {"fleet", "Fleet", "car vehicle motorbike fuel card plate"}, {"leave", "Leave", "vacation annual sick holiday"},
+        {"attendance", "Attendance", "absence late check in"}, {"payroll", "Payroll", "salary payslip wps gosi sio"},
+        {"payrollReport", "Fortnightly Report", "pay"}, {"discipline", "Discipline", "warning penalty grievance"},
+        {"complaints", "Complaints", "complaint harassment bullying investigation grievance"},
+        {"offboarding", "Offboarding", "resignation termination end of service gratuity"},
+        {"policies", "Policies", "labour law rules handbook"},
+        {"users", "Users & Access", "accounts roles permissions password reset"},
+        {"audit", "Audit Log", "history who changed"}, {"findings", "Audit Findings", "auditor report"},
+        {"company", "Company Settings", "letterhead stamp signature logo security"},
+        {"backup", "Backup", "restore recovery zip"}};
+
+    /** Results shown at once. */
+    private static final int MAX_RESULTS = 60;
 
     private final transient Map<String, Runnable> features;
     private final DefaultListModel<String> model = new DefaultListModel<>();
@@ -43,10 +68,10 @@ public class FeatureFinder extends ModalDialog {
      * @param features label (with hidden keywords after " | ") to action
      */
     public FeatureFinder(Window owner, Map<String, Runnable> features) {
-        super(owner, "Find a Feature", 560);
+        super(owner, "Search", 600);
         this.features = new LinkedHashMap<>(features);
         JTextField search = new JTextField();
-        UITheme.styleTextField(search, "Type what you are looking for, e.g. salary letter, car, password...",
+        UITheme.styleTextField(search, "Search people, pages, documents, news and requests...",
                 SidebarIcon.of(SidebarIcon.SEARCH, UITheme.TEXT_MUTED, 18));
         search.setPreferredSize(new Dimension(500, 46));
         addRow(search, 0, 0);
@@ -91,12 +116,11 @@ public class FeatureFinder extends ModalDialog {
                 }
             }
         });
-        list.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) {
-                    pick();
-                }
+        EasyClick.on(list, e -> {
+            int i = list.locationToIndex(e.getPoint());
+            if (i >= 0 && list.getCellBounds(i, i).contains(e.getPoint())) {
+                list.setSelectedIndex(i);
+                pick();
             }
         });
     }
@@ -110,12 +134,59 @@ public class FeatureFinder extends ModalDialog {
             for (String w : words) {
                 all &= hay.contains(w);
             }
-            if (all) {
+            if (all && model.size() < MAX_RESULTS) {
                 model.addElement(label(key));
             }
         }
         if (!model.isEmpty()) {
             list.setSelectedIndex(0);
+        }
+    }
+
+    /**
+     * Name: records
+     * Purpose: Adds the people, departments, news, documents and requests
+     * the signed-in user may see to the things that can be found.
+     *
+     * @param navigator page navigator
+     * @param found list that is extended
+     */
+    static void records(PageNavigator navigator, Map<String, Runnable> found) {
+        HrSystem s = navigator.getSystem();
+        for (Workspace.Announcement a : new WorkspaceManager(s).getAnnouncements()) {
+            found.put("News: " + a.title + " | " + a.type, () -> navigator.navigate("news"));
+        }
+        for (Department d : s.getDepartments()) {
+            found.put("Department: " + d.getName() + " | team", () -> {
+                if (PageAccess.mayOpen(s, "departments")) {
+                    navigator.showDepartmentDetails(d);
+                } else {
+                    navigator.navigate("people");
+                }
+            });
+        }
+        UserAccount me = s.getCurrentUser();
+        for (LeaveRequest r : s.getLeaveRequests()) {
+            if (me != null && r.getEmployeeId() == me.getEmployeeId() || PageAccess.mayOpen(s, "leave")
+                    && !PageAccess.isPersonal(s, "leave") && s.isInScope(r.getEmployeeId())) {
+                Employee e = s.findEmployee(r.getEmployeeId());
+                found.put("Request " + r.getFormattedId() + ": " + r.getType().getLabel() + ", "
+                        + (e == null ? "" : e.getFullName()) + " | leave", () -> navigator.navigate("leave"));
+            }
+        }
+        boolean records = s.can(UserAccount.Permission.MANAGE_RECORDS);
+        for (Employee e : s.getEmployees()) {
+            if (!e.getStatus().isEmployed()) {
+                continue;
+            }
+            found.put("Person: " + e.getFullName() + " (" + e.getFormattedId() + ") | " + e.getProfile().getJobTitle(),
+                    () -> navigator.openProfile(e));
+            if (records && s.isInScope(e.getEmployeeId())) {
+                for (HrRecords.EmployeeDocument d : e.getProfile().getDocuments()) {
+                    found.put("Document: " + d.getType().getLabel() + ", " + e.getFullName() + " ("
+                            + e.getFormattedId() + ") | " + d.getNumber(), () -> navigator.navigate("documents"));
+                }
+            }
         }
     }
 

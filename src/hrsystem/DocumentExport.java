@@ -69,6 +69,7 @@ public final class DocumentExport {
      * @throws IOException if writing fails
      */
     public static void writeAtomic(File target, byte[] data) throws IOException {
+        PreviewMode.requireWritable();
         File dir = target.getAbsoluteFile().getParentFile();
         if (dir != null && !dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("The folder " + dir + " cannot be created.");

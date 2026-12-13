@@ -311,6 +311,10 @@ public class PayrollManager {
             system.payrollList().remove(existing);
         }
         PayrollRun run = new PayrollRun(month, slips, system.getCurrentUserName());
+        if (existing != null) {
+            run.keepEditorsOf(existing);
+        }
+        run.addEditor(system.getCurrentUser());
         system.payrollList().add(run);
         system.audit(existing == null ? "CREATE" : "UPDATE", "PAYROLL " + month,
                 slips.size() + " payslips, net total " + LegalRule.format(run.getTotalNet()) + " BHD");
@@ -341,6 +345,7 @@ public class PayrollManager {
             throw new IllegalArgumentException("That employee is not in this payroll.");
         }
         slip.bonus = Payslip.round(amount);
+        run.addEditor(system.getCurrentUser());
         slip.addNote("Bonus " + LegalRule.format(amount) + " BHD: " + HrRecords.optional(reason));
         system.audit("UPDATE", "PAYROLL " + run.getMonth(), "Bonus for " + slip.getEmployeeName()
                 + " set to " + LegalRule.format(amount));
@@ -351,15 +356,14 @@ public class PayrollManager {
      * Purpose: Approves a draft payroll and records the loan repayments.
      *
      * @param run the run
-     * @throws SecurityException without MANAGE_PAYROLL
+     * @throws SecurityException without APPROVE_PAYROLL
      */
     public void approve(PayrollRun run) {
-        system.require(UserAccount.Permission.MANAGE_PAYROLL);
-        if (run.getCreatedBy().equals(system.getCurrentUserName())
-                && system.getCurrentUser() != null
-                && system.getCurrentUser().getRole() == HrTypes.Role.PAYROLL_OFFICER) {
-            throw new SecurityException("A payroll officer cannot approve a payroll they prepared "
-                    + "(segregation of duties).");
+        system.require(UserAccount.Permission.APPROVE_PAYROLL);
+        if (system.getCurrentUser() != null && run.wasEditedBy(system.getCurrentUser())) {
+            system.audit("DENIED", "PAYROLL " + run.getMonth(), "Tried to approve a payroll they prepared or changed");
+            throw new SecurityException("You prepared or changed this payroll, so another person must approve it "
+                    + "(segregation of duties). A System Administrator, HR Manager or Payroll Officer can do this.");
         }
         run.approve(system.getCurrentUserName());
         for (Payslip slip : run.getPayslips()) {

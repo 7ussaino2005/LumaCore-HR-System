@@ -36,7 +36,7 @@ public class SidebarLayout implements LayoutManager2 {
     public static final String FOOTER = "footer";
 
     private static final int MAX_BUTTON = 42;
-    private static final int MIN_BUTTON = 26;
+    private static final int MIN_BUTTON = 18;
     private static final int GAP = 2;
     private static final int STATUS_HEIGHT = 18;
 
@@ -126,11 +126,11 @@ public class SidebarLayout implements LayoutManager2 {
         int count = Math.max(1, buttons + footer.size());
         int button = (height - fixed - headings * headingHeight) / count - GAP;
         if (button < 32) {
-            headingHeight = 18;
+            headingHeight = button < 24 ? 15 : 18;
             button = (height - fixed - headings * headingHeight) / count - GAP;
         }
         button = Math.max(MIN_BUTTON, Math.min(MAX_BUTTON, button));
-        int fontSize = button >= 38 ? 15 : button >= 32 ? 14 : 13;
+        int fontSize = button >= 38 ? 15 : button >= 32 ? 14 : button >= 22 ? 13 : 12;
 
         int y = 10;
         for (Component c : top) {

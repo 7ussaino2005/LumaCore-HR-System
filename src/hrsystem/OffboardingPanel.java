@@ -52,8 +52,8 @@ public class OffboardingPanel extends PagePanel {
                 Comparator.comparing(OffboardingCase::getStage), c -> c.getStage().getLabel());
         table.addFilter("All Stages", Arrays.asList(OffboardingCase.Stage.values()), (c, s) -> c.getStage() == s);
         table.onClick(this::actions);
-        table.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
-                "Offboarding cases", table.exportRows()));
+        gate(table.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
+                "Offboarding cases", table.exportRows())), UserAccount.Permission.EXPORT);
         getContent().add(table, BorderLayout.CENTER);
     }
 
@@ -78,7 +78,7 @@ public class OffboardingPanel extends PagePanel {
     void start(Employee employee) {
         HrSystem system = getSystem();
         List<Employee> people = new ArrayList<>();
-        for (Employee e : system.getEmployees()) {
+        for (Employee e : system.getEmployeesInScope()) {
             if (e.getStatus().isEmployed()) {
                 people.add(e);
             }

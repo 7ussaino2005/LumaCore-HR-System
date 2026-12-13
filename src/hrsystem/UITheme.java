@@ -62,55 +62,74 @@ public final class UITheme {
 
     // ---- Colours ---------------------------------------------------
     /** Sidebar background. */
-    public static final Color SIDEBAR = new Color(30, 41, 59);
+    public static Color SIDEBAR = RoleTheme.CHARCOAL.getSidebar();
     /** Background of the selected sidebar item. */
-    public static final Color SIDEBAR_ACTIVE = new Color(15, 23, 42);
+    public static Color SIDEBAR_ACTIVE = RoleTheme.CHARCOAL.getSelected();
     /** Text colour of unselected sidebar items. */
-    public static final Color SIDEBAR_TEXT = new Color(203, 213, 225);
-    /** Brand accent (amber, taken from the company logo). */
-    public static final Color ACCENT = new Color(245, 166, 35);
+    public static Color SIDEBAR_TEXT = RoleTheme.CHARCOAL.getSidebarText();
+    /** Text of the group headings and status line in the sidebar. */
+    public static Color SIDEBAR_HEADING = RoleTheme.CHARCOAL.getHeading();
+    /** Accent of the current theme. */
+    public static Color ACCENT = RoleTheme.CHARCOAL.getAccent();
     /** Page background. */
-    public static final Color PAGE = new Color(248, 249, 251);
+    public static Color PAGE = new Color(0xF5F6F8);
     /** Login page background. */
-    public static final Color LOGIN_BG = new Color(229, 231, 235);
+    public static Color LOGIN_BG = new Color(229, 231, 235);
     /** Card / surface background. */
-    public static final Color SURFACE = Color.WHITE;
+    public static Color SURFACE = Color.WHITE;
     /** Light grey surface used for table headers and read-only fields. */
-    public static final Color SURFACE_MUTED = new Color(249, 250, 251);
+    public static Color SURFACE_MUTED = new Color(249, 250, 251);
     /** Border colour of cards and dividers. */
-    public static final Color BORDER = new Color(229, 231, 235);
+    public static Color BORDER = new Color(0xE2E5E9);
     /** Border colour of input fields. */
-    public static final Color INPUT_BORDER = new Color(209, 213, 219);
+    public static Color INPUT_BORDER = new Color(209, 213, 219);
     /** Main text colour. */
-    public static final Color TEXT = new Color(17, 24, 39);
+    public static Color TEXT = new Color(0x1F2937);
     /** Secondary text colour. */
-    public static final Color TEXT_MUTED = new Color(107, 114, 128);
+    public static Color TEXT_MUTED = new Color(107, 114, 128);
     /** Placeholder text colour. */
-    public static final Color PLACEHOLDER = new Color(156, 163, 175);
-    /** Primary action colour (blue). */
-    public static final Color PRIMARY = new Color(37, 99, 235);
+    public static Color PLACEHOLDER = new Color(156, 163, 175);
+    /** Primary action colour of the current theme. */
+    public static Color PRIMARY = RoleTheme.CHARCOAL.getSidebar();
     /** Primary colour when hovered. */
-    public static final Color PRIMARY_HOVER = new Color(29, 78, 216);
-    /** Light blue tint. */
-    public static final Color PRIMARY_SOFT = new Color(219, 234, 254);
+    public static Color PRIMARY_HOVER = RoleTheme.CHARCOAL.getSelected();
+    /** Light tint of the accent, for selections and icon tiles. */
+    public static Color PRIMARY_SOFT = tint(RoleTheme.CHARCOAL.getAccent());
     /** Dark button colour (login). */
-    public static final Color DARK = new Color(17, 24, 39);
+    public static Color DARK = new Color(17, 24, 39);
     /** Danger colour (delete). */
-    public static final Color DANGER = new Color(220, 38, 38);
+    public static Color DANGER = new Color(220, 38, 38);
     /** Danger colour when hovered. */
     public static final Color DANGER_HOVER = new Color(185, 28, 28);
     /** Light red tint. */
-    public static final Color DANGER_SOFT = new Color(254, 226, 226);
+    public static Color DANGER_SOFT = new Color(254, 226, 226);
     /** Success colour (green). */
-    public static final Color SUCCESS = new Color(22, 163, 74);
+    public static Color SUCCESS = new Color(22, 163, 74);
     /** Light green tint used for badges. */
-    public static final Color SUCCESS_SOFT = new Color(220, 252, 231);
+    public static Color SUCCESS_SOFT = new Color(220, 252, 231);
     /** Dark green text used on badges. */
-    public static final Color SUCCESS_TEXT = new Color(22, 101, 52);
+    public static Color SUCCESS_TEXT = new Color(22, 101, 52);
+    /** Amber text for warnings. */
+    public static Color WARNING = new Color(0x92400E);
     /** Light grey used for avatars and secondary buttons. */
-    public static final Color NEUTRAL_SOFT = new Color(229, 231, 235);
+    public static Color NEUTRAL_SOFT = new Color(229, 231, 235);
     /** Row hover colour in tables. */
-    public static final Color ROW_HOVER = new Color(243, 246, 252);
+    public static Color ROW_HOVER = new Color(243, 246, 252);
+
+    /** Text of links and icons on cards; readable in every mode. */
+    public static Color LINK = PRIMARY;
+    /** Text on primary buttons. */
+    public static Color ON_PRIMARY = Color.WHITE;
+    /** Text of a selected menu item. */
+    public static Color ON_SELECTED = Color.WHITE;
+    /** Background of information notes. */
+    public static Color INFO_SOFT = new Color(239, 246, 255);
+
+    /** Text size in percent of the normal size. */
+    private static int textPercent = 100;
+
+    /** True while dark or high-contrast surfaces are used. */
+    private static boolean dark;
 
     /** Corner radius used for buttons, inputs and cards. */
     public static final int RADIUS = 10;
@@ -123,6 +142,122 @@ public final class UITheme {
      * Purpose: Private constructor - utility class.
      */
     private UITheme() {
+    }
+
+    /**
+     * Name: apply
+     * Purpose: Switches the program to a role theme with light surfaces.
+     *
+     * @param theme the theme
+     */
+    public static void apply(RoleTheme theme) {
+        apply(theme, null);
+    }
+
+    /**
+     * Name: apply
+     * Purpose: Switches the program to a role theme and the personal
+     * settings of a user. It is called before a window is built, so all its
+     * components use the same colours. Text colours are corrected
+     * automatically, so a colour chosen by the user is always readable.
+     *
+     * @param theme the theme of the role
+     * @param prefs personal settings, or null
+     */
+    public static void apply(RoleTheme theme, UserPreferences prefs) {
+        UserPreferences.Mode mode = prefs == null ? UserPreferences.Mode.LIGHT : prefs.getMode();
+        boolean contrast = mode == UserPreferences.Mode.CONTRAST;
+        dark = contrast || mode == UserPreferences.Mode.DARK
+                || mode == UserPreferences.Mode.SYSTEM && SystemTheme.isDark();
+        textPercent = prefs == null ? 100 : prefs.getTextPercent();
+        surfaces(contrast);
+
+        Color side = prefs == null || prefs.getSidebar() == null ? theme.getSidebar() : prefs.getSidebar();
+        Color accent = prefs == null || prefs.getAccent() == null ? theme.getAccent() : prefs.getAccent();
+        Color chosen = prefs != null && prefs.getSelected() != null ? prefs.getSelected()
+                : side.equals(theme.getSidebar()) ? theme.getSelected()
+                : ColorMath.mix(side, ColorMath.isDark(side) ? Color.WHITE : Color.BLACK, 0.16);
+        if (contrast) {
+            side = Color.BLACK;
+            accent = new Color(0xFFD400);
+            chosen = new Color(0xFFD400);
+        }
+        SIDEBAR = side;
+        SIDEBAR_ACTIVE = chosen;
+        SIDEBAR_TEXT = ColorMath.readable(side.equals(theme.getSidebar()) ? theme.getSidebarText()
+                : ColorMath.mix(side, ColorMath.isDark(side) ? Color.WHITE : Color.BLACK, 0.85), side,
+                ColorMath.READABLE);
+        SIDEBAR_HEADING = ColorMath.readable(side.equals(theme.getSidebar()) ? theme.getHeading()
+                : ColorMath.mix(side, SIDEBAR_TEXT, 0.6), side, ColorMath.READABLE);
+        ON_SELECTED = ColorMath.isDark(chosen) ? Color.WHITE : Color.BLACK;
+        ACCENT = accent;
+        // buttons must stand out from a dark page, so they use the accent there
+        PRIMARY = dark ? accent : side;
+        PRIMARY_HOVER = dark ? ColorMath.mix(accent, Color.WHITE, 0.15) : chosen;
+        ON_PRIMARY = ColorMath.contrast(Color.WHITE, PRIMARY) >= ColorMath.READABLE ? Color.WHITE : Color.BLACK;
+        if (ColorMath.contrast(ON_PRIMARY, PRIMARY) < ColorMath.READABLE) {
+            PRIMARY = ColorMath.readable(PRIMARY, ON_PRIMARY, ColorMath.READABLE);
+        }
+        LINK = ColorMath.readable(dark ? accent : side, SURFACE, ColorMath.READABLE);
+        PRIMARY_SOFT = dark ? ColorMath.mix(SURFACE, accent, 0.28) : tint(accent);
+        INFO_SOFT = dark ? ColorMath.mix(SURFACE, new Color(0x3B82F6), 0.18) : new Color(239, 246, 255);
+        installColors();
+    }
+
+    /** Sets the page, card, border and text colours. */
+    private static void surfaces(boolean contrast) {
+        PAGE = new Color(contrast ? 0x000000 : dark ? 0x14171C : 0xF5F6F8);
+        LOGIN_BG = new Color(dark ? 0x14171C : 0xE5E7EB);
+        SURFACE = new Color(contrast ? 0x0A0A0A : dark ? 0x1E2329 : 0xFFFFFF);
+        SURFACE_MUTED = new Color(contrast ? 0x000000 : dark ? 0x252B33 : 0xF9FAFB);
+        BORDER = new Color(contrast ? 0xFFFFFF : dark ? 0x353D47 : 0xE2E5E9);
+        INPUT_BORDER = new Color(contrast ? 0xFFFFFF : dark ? 0x4A5563 : 0xD1D5DB);
+        TEXT = new Color(contrast ? 0xFFFFFF : dark ? 0xE8EBEF : 0x1F2937);
+        TEXT_MUTED = new Color(contrast ? 0xFFFFFF : dark ? 0xA9B3BF : 0x6B7280);
+        PLACEHOLDER = new Color(contrast ? 0xD9D9D9 : dark ? 0x8C97A5 : 0x9CA3AF);
+        DARK = new Color(contrast ? 0xFFFFFF : dark ? 0x3A434E : 0x111827);
+        DANGER = new Color(contrast ? 0xFF8A8A : dark ? 0xF87171 : 0xDC2626);
+        DANGER_SOFT = new Color(dark ? 0x4A2328 : 0xFEE2E2);
+        SUCCESS = new Color(contrast ? 0x6BFF9C : dark ? 0x4ADE80 : 0x16A34A);
+        SUCCESS_SOFT = new Color(dark ? 0x1D3B2A : 0xDCFCE7);
+        SUCCESS_TEXT = new Color(contrast ? 0x6BFF9C : dark ? 0x86EFAC : 0x166534);
+        WARNING = new Color(contrast ? 0xFFC266 : dark ? 0xFBBF24 : 0x92400E);
+        NEUTRAL_SOFT = new Color(contrast ? 0x333333 : dark ? 0x3A434E : 0xE5E7EB);
+        ROW_HOVER = new Color(contrast ? 0x333333 : dark ? 0x2A313A : 0xF3F6FC);
+    }
+
+    /** @return true while dark surfaces are used */
+    public static boolean isDark() {
+        return dark;
+    }
+
+    /** Colours of the standard Swing components. */
+    private static void installColors() {
+        UIManager.put("Panel.background", PAGE);
+        UIManager.put("OptionPane.background", SURFACE);
+        UIManager.put("Label.foreground", TEXT);
+        UIManager.put("ComboBox.selectionBackground", PRIMARY_SOFT);
+        UIManager.put("ComboBox.selectionForeground", TEXT);
+        for (String key : new String[] {"PopupMenu", "MenuItem", "List", "ComboBox", "Viewport", "TextField",
+            "TextArea", "PasswordField", "Table", "ScrollPane", "CheckBoxMenuItem", "ToolTip", "FileChooser",
+            "ColorChooser", "Slider", "Spinner", "FormattedTextField", "TextPane", "EditorPane"}) {
+            UIManager.put(key + ".background", SURFACE);
+            UIManager.put(key + ".foreground", TEXT);
+        }
+        UIManager.put("MenuItem.border", BorderFactory.createEmptyBorder(10, 12, 10, 24));
+        UIManager.put("MenuItem.selectionBackground", PRIMARY_SOFT);
+        UIManager.put("MenuItem.selectionForeground", TEXT);
+        UIManager.put("List.selectionBackground", PRIMARY_SOFT);
+        UIManager.put("List.selectionForeground", TEXT);
+        UIManager.put("TextField.caretForeground", TEXT);
+        UIManager.put("TextArea.caretForeground", TEXT);
+        UIManager.put("PasswordField.caretForeground", TEXT);
+        UIManager.put("ToolTip.border", BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+    }
+
+    private static Color tint(Color c) {
+        return new Color((c.getRed() + 255 * 3) / 4, (c.getGreen() + 255 * 3) / 4, (c.getBlue() + 255 * 3) / 4);
     }
 
     /**
@@ -157,7 +292,7 @@ public final class UITheme {
      * @return the font
      */
     public static Font font(int style, int size) {
-        return new Font(FAMILY, style, size);
+        return new Font(FAMILY, style, Math.round(size * textPercent / 100f));
     }
 
     /**
@@ -286,6 +421,58 @@ public final class UITheme {
     }
 
     /**
+     * Name: textOn
+     * Purpose: Returns the readable text colour of a filled button.
+     *
+     * @param style the button variant
+     * @return black or white
+     */
+    static Color textOn(ButtonStyle style) {
+        Color fill = style == ButtonStyle.DANGER ? DANGER : style == ButtonStyle.DARK ? DARK : PRIMARY;
+        return style == ButtonStyle.PRIMARY ? ON_PRIMARY
+                : ColorMath.contrast(Color.WHITE, fill) >= ColorMath.READABLE ? Color.WHITE : Color.BLACK;
+    }
+
+    /**
+     * Name: logo
+     * Purpose: Returns the company logo. On dark surfaces its black
+     * letters are drawn light, so the name stays readable.
+     *
+     * @return the logo
+     */
+    static Icon logo() {
+        try {
+            java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(
+                    UITheme.class.getResource("/hrsystem/logo.png"));
+            java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(image.getWidth(), image.getHeight(),
+                    java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            for (int y = 0; y < image.getHeight(); y++) {
+                for (int x = 0; x < image.getWidth(); x++) {
+                    int p = image.getRGB(x, y);
+                    int r = p >> 16 & 255;
+                    int g = p >> 8 & 255;
+                    int b = p & 255;
+                    boolean grey = Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) < 40;
+                    if (dark && grey) {
+                        // dark letters become light; a white background becomes transparent
+                        int alpha = Math.min(p >>> 24, 255 - (r + g + b) / 3);
+                        p = alpha << 24 | TEXT.getRGB() & 0xFFFFFF;
+                    }
+                    out.setRGB(x, y, p);
+                }
+            }
+            return new javax.swing.ImageIcon(out);
+        } catch (java.io.IOException | IllegalArgumentException exception) {
+            return new javax.swing.ImageIcon();
+        }
+    }
+
+    /** Colour as text for HTML labels. */
+    static String html(Color c) {
+        return ColorMath.hex(c);
+    }
+
+    /**
      * Name: styleButton
      * Purpose: Applies one of the button variants to any button,
      * including buttons created by the NetBeans GUI Builder.
@@ -308,7 +495,7 @@ public final class UITheme {
             case PRIMARY:
             case DANGER:
             case DARK:
-                button.setForeground(Color.WHITE);
+                button.setForeground(textOn(style));
                 button.setBorder(BorderFactory.createEmptyBorder(10, 20, 10, 20));
                 break;
             case SECONDARY:
@@ -320,7 +507,7 @@ public final class UITheme {
             case LINK:
                 button.setForeground(PRIMARY);
                 button.setFont(font(Font.PLAIN, 14));
-                button.setBorder(BorderFactory.createEmptyBorder(4, 2, 4, 2));
+                button.setBorder(BorderFactory.createEmptyBorder(11, 10, 11, 10));
                 break;
             case NAV:
                 button.setForeground(SIDEBAR_TEXT);
@@ -373,30 +560,35 @@ public final class UITheme {
                     fill = hover || pressed ? DANGER_HOVER : DANGER;
                     break;
                 case DARK:
-                    fill = hover || pressed ? new Color(31, 41, 55) : DARK;
+                    fill = hover || pressed ? ColorMath.mix(DARK, Color.GRAY, 0.2) : DARK;
                     break;
                 case SECONDARY:
-                    fill = hover || pressed ? NEUTRAL_SOFT : new Color(243, 244, 246);
+                    // a clear border, so it looks like a button and not like text
+                    fill = hover || pressed ? NEUTRAL_SOFT : SURFACE;
+                    outline = hover || pressed ? TEXT_MUTED : INPUT_BORDER;
                     break;
                 case OUTLINE:
                     fill = selected ? PRIMARY : (hover ? SURFACE_MUTED : SURFACE);
                     outline = selected ? PRIMARY : INPUT_BORDER;
-                    b.setForeground(selected ? Color.WHITE : TEXT);
+                    b.setForeground(selected ? ON_PRIMARY : TEXT);
                     break;
                 case NAV:
                     if (selected) {
                         fill = SIDEBAR_ACTIVE;
                     } else if (hover) {
-                        fill = new Color(51, 65, 85);
+                        fill = new Color((SIDEBAR.getRed() + SIDEBAR_ACTIVE.getRed()) / 2,
+                                (SIDEBAR.getGreen() + SIDEBAR_ACTIVE.getGreen()) / 2,
+                                (SIDEBAR.getBlue() + SIDEBAR_ACTIVE.getBlue()) / 2);
                     }
-                    b.setForeground(selected || hover ? Color.WHITE : SIDEBAR_TEXT);
+                    b.setForeground(selected ? ON_SELECTED : hover ? ColorMath.mix(SIDEBAR_TEXT, ColorMath.isDark(SIDEBAR)
+                            ? Color.WHITE : Color.BLACK, 0.5) : SIDEBAR_TEXT);
                     break;
                 case LINK:
                 default:
                     break;
             }
             if (!b.isEnabled() && fill != null) {
-                fill = new Color(229, 231, 235);
+                fill = NEUTRAL_SOFT;
             }
             int w = c.getWidth();
             int h = c.getHeight();
@@ -409,16 +601,37 @@ public final class UITheme {
                 g2.drawRoundRect(0, 0, w - 1, h - 1, RADIUS, RADIUS);
             }
             if (style == ButtonStyle.NAV && selected) {
-                g2.setColor(ACCENT);
+                g2.setColor(ON_SELECTED);
                 g2.fillRoundRect(0, 8, 4, h - 16, 4, 4);
             }
+            Object badge = c.getClientProperty("badge");
+            if (style == ButtonStyle.NAV && badge instanceof Integer && (Integer) badge > 0) {
+                paintBadge(g2, (Integer) badge, w, h, w < 80);
+            }
             if (style == ButtonStyle.LINK && hover) {
-                b.setForeground(PRIMARY_HOVER);
+                b.setForeground(ColorMath.mix(LINK, TEXT, 0.4));
             } else if (style == ButtonStyle.LINK) {
-                b.setForeground(PRIMARY);
+                b.setForeground(LINK);
             }
             g2.dispose();
             super.paint(g, c);
+        }
+
+        /** Draws the number of new items at the right side of a menu item. */
+        private static void paintBadge(Graphics2D g, int number, int w, int h, boolean small) {
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setColor(new Color(0xDC2626));
+            if (small) {
+                g.fillOval(w - 16, 5, 10, 10);
+                return;
+            }
+            String text = number > 99 ? "99+" : String.valueOf(number);
+            g.setFont(font(Font.BOLD, 11));
+            FontMetrics fm = g.getFontMetrics();
+            int bw = Math.max(20, fm.stringWidth(text) + 12);
+            g.fillRoundRect(w - bw - 10, (h - 18) / 2, bw, 18, 18, 18);
+            g.setColor(Color.WHITE);
+            g.drawString(text, w - 10 - bw + (bw - fm.stringWidth(text)) / 2, (h - 18) / 2 + 13);
         }
 
         @Override
@@ -537,6 +750,9 @@ public final class UITheme {
             field.setUI(new HintTextFieldUI(placeholder, icon));
         }
         commonInputStyle(field, icon == null ? 14 : 42);
+        if (placeholder != null && placeholder.startsWith("Search")) {
+            field.putClientProperty(PagePanel.SEARCH_FIELD, Boolean.TRUE);
+        }
     }
 
     /**
@@ -772,7 +988,7 @@ public final class UITheme {
         public Component getListCellRendererComponent(JList list, Object value,
                 int index, boolean isSelected, boolean cellHasFocus) {
             super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
-            setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+            setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
             setFont(font(Font.PLAIN, 14));
             if (value == null) {
                 setText(placeholder == null ? " " : placeholder);
@@ -806,13 +1022,13 @@ public final class UITheme {
         button.setRolloverIcon(new CheckIcon(radio, false));
         button.setRolloverSelectedIcon(new CheckIcon(radio, true));
         button.setFont(font(Font.PLAIN, 14));
-        button.setForeground(new Color(55, 65, 81));
+        button.setForeground(TEXT);
         button.setOpaque(false);
         button.setFocusPainted(false);
         button.setIconTextGap(8);
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         if (button instanceof JCheckBox || radio) {
-            button.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 12));
+            button.setBorder(BorderFactory.createEmptyBorder(8, 4, 8, 14));
         }
     }
 
@@ -832,8 +1048,9 @@ public final class UITheme {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                     RenderingHints.VALUE_ANTIALIAS_ON);
             g2.translate(x, y);
+            g2.scale(22 / 18.0, 22 / 18.0);
             if (radio) {
-                g2.setColor(Color.WHITE);
+                g2.setColor(SURFACE);
                 g2.fillOval(0, 0, 18, 18);
                 g2.setColor(selected ? PRIMARY : TEXT_MUTED);
                 g2.setStroke(new BasicStroke(1.4f));
@@ -842,13 +1059,13 @@ public final class UITheme {
                     g2.fillOval(4, 4, 10, 10);
                 }
             } else {
-                g2.setColor(selected ? PRIMARY : Color.WHITE);
+                g2.setColor(selected ? PRIMARY : SURFACE);
                 g2.fillRoundRect(0, 0, 18, 18, 5, 5);
                 g2.setColor(selected ? PRIMARY : TEXT_MUTED);
                 g2.setStroke(new BasicStroke(1.4f));
                 g2.drawRoundRect(0, 0, 17, 17, 5, 5);
                 if (selected) {
-                    g2.setColor(Color.WHITE);
+                    g2.setColor(ON_PRIMARY);
                     g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND,
                             BasicStroke.JOIN_ROUND));
                     g2.drawLine(4, 9, 8, 13);
@@ -860,12 +1077,12 @@ public final class UITheme {
 
         @Override
         public int getIconWidth() {
-            return 18;
+            return 22;
         }
 
         @Override
         public int getIconHeight() {
-            return 18;
+            return 22;
         }
     }
 
@@ -883,16 +1100,19 @@ public final class UITheme {
         scroll.setBackground(background);
         scroll.getVerticalScrollBar().setUI(new ThinScrollBarUI());
         scroll.getHorizontalScrollBar().setUI(new ThinScrollBarUI());
-        scroll.getVerticalScrollBar().setUnitIncrement(16);
-        scroll.getVerticalScrollBar().setPreferredSize(new Dimension(10, 0));
-        scroll.getHorizontalScrollBar().setPreferredSize(new Dimension(0, 10));
+        scroll.getVerticalScrollBar().setBackground(background);
+        scroll.getHorizontalScrollBar().setBackground(background);
+        SmoothScroll.install(scroll);
+        scroll.getVerticalScrollBar().setUnitIncrement(28);
+        scroll.getVerticalScrollBar().setPreferredSize(new Dimension(16, 0));
+        scroll.getHorizontalScrollBar().setPreferredSize(new Dimension(0, 16));
     }
 
     /** Thin rounded scroll bar. */
     private static final class ThinScrollBarUI extends BasicScrollBarUI {
         @Override
         protected void configureScrollBarColors() {
-            thumbColor = new Color(203, 213, 225);
+            thumbColor = dark ? new Color(0x6B7787) : new Color(0xA9B4C2);
             trackColor = new Color(0, 0, 0, 0);
         }
 
@@ -904,6 +1124,11 @@ public final class UITheme {
         @Override
         protected JButton createIncreaseButton(int orientation) {
             return zeroButton();
+        }
+
+        @Override
+        protected Dimension getMinimumThumbSize() {
+            return new Dimension(16, 44);
         }
 
         private JButton zeroButton() {

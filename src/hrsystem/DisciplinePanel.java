@@ -61,8 +61,8 @@ public class DisciplinePanel extends PagePanel {
         table.textColumn("Next step", 230, this::nextStep, null, null);
         table.addFilter("All Statuses", Arrays.asList(HrTypes.CaseStatus.values()), (c, s) -> c.getStatus() == s);
         table.onClick(this::openActions);
-        table.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
-                "Disciplinary cases", table.exportRows()));
+        gate(table.addFooterButton("Export CSV", SidebarIcon.FILE, () -> Exporter.exportCsv(this, getSystem(),
+                "Disciplinary cases", table.exportRows())), UserAccount.Permission.EXPORT);
         getContent().add(table, BorderLayout.CENTER);
     }
 
@@ -100,7 +100,7 @@ public class DisciplinePanel extends PagePanel {
 
     private void openCase() {
         List<Employee> people = new ArrayList<>();
-        for (Employee e : getSystem().getEmployees()) {
+        for (Employee e : getSystem().getEmployeesInScope()) {
             if (e.getStatus().isEmployed()) {
                 people.add(e);
             }
