@@ -93,6 +93,8 @@ public class UserPreferences implements Serializable {
     private static final int MAX_READ = 2000;
 
     private Mode mode = Mode.LIGHT;
+    /** "ar", "en" or null for the language of the sign-in screen. */
+    private String language;
     private Integer sidebar;
     private Integer selected;
     private Integer accent;
@@ -280,5 +282,20 @@ public class UserPreferences implements Serializable {
     /** @return true if the group of the sidebar is hidden */
     boolean isFolded(String title) {
         return folded != null && folded.contains(title);
+    }
+
+    /** @return "ar", "en" or null if the user has not chosen */
+    public String getLanguage() {
+        return language;
+    }
+
+    /**
+     * Name: setLanguage
+     * Purpose: Remembers the language of the user.
+     *
+     * @param language "ar" for Arabic or "en" for English
+     */
+    public void setLanguage(String language) {
+        this.language = "ar".equals(language) ? "ar" : "en";
     }
 }

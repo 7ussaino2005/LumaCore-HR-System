@@ -53,6 +53,7 @@ public final class ClipboardSupport {
             return;
         }
         installed = true;
+        TextHighlighter.installGlobally();
         Toolkit.getDefaultToolkit().addAWTEventListener(event -> {
             Object src = event.getSource();
             if (!(src instanceof JTextComponent)) {
@@ -216,14 +217,17 @@ public final class ClipboardSupport {
             table.requestFocusInWindow();
             String cell = table.cellText(row, column);
             int rows = table.getSelectedRowCount();
+            add(menu, "Highlight Words...", !cell.isEmpty(), () -> new DocumentTextDialog(table, "Highlight Words",
+                    Lang.tr(cell)).open());
             add(menu, "Copy Cell", !cell.isEmpty(), () -> copy(cell));
             add(menu, rows > 1 ? "Copy " + rows + " Rows" : "Copy Row", true, table::copySelection);
         } else if (at instanceof JLabel) {
-            String text = plainText(((JLabel) at).getText(), "\n");
+            String text = plainText(Lang.tr(((JLabel) at).getText()), "\n");
             if (text.isEmpty()) {
                 return;
             }
-            add(menu, "Copy", true, () -> copy(text));
+            String words = TextHighlighter.isOn((JLabel) at) ? TextHighlighter.getText() : "";
+            add(menu, words.isEmpty() ? "Copy" : "Copy Highlighted Words", true, () -> copy(words.isEmpty() ? text : words));
         } else {
             return;
         }

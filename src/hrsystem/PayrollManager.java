@@ -280,6 +280,7 @@ public class PayrollManager {
      */
     public PayrollRun run(YearMonth month) {
         system.require(UserAccount.Permission.MANAGE_PAYROLL);
+        LegalManager.checkPayRole(system, false);
         if (month == null) {
             throw new IllegalArgumentException("Choose a month.");
         }
@@ -360,6 +361,7 @@ public class PayrollManager {
      */
     public void approve(PayrollRun run) {
         system.require(UserAccount.Permission.APPROVE_PAYROLL);
+        LegalManager.checkPayRole(system, true);
         if (system.getCurrentUser() != null && run.wasEditedBy(system.getCurrentUser())) {
             system.audit("DENIED", "PAYROLL " + run.getMonth(), "Tried to approve a payroll they prepared or changed");
             throw new SecurityException("You prepared or changed this payroll, so another person must approve it "

@@ -242,6 +242,7 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
         addPage("approvals", new ApprovalsPage(this));
         addPage("joining", new JoiningPage(this));
         addPage("findings", new FindingsPage(this));
+        addPage("legal", new LegalPage(this));
         addPage("leave", new LeavePanel(this));
         addPage("attendance", new AttendancePanel(this));
         addPage("payroll", new PayrollRunPanel(this));
@@ -313,6 +314,7 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
         item("complaints", null, SidebarIcon.CHAT);
         item("offboarding", "Offboarding", SidebarIcon.LOGOUT);
         item("policies", "Policies", SidebarIcon.BOOK);
+        item("legal", "Legal Records", SidebarIcon.SHIELD);
         group("ADMINISTRATION");
         item("users", "Users & Access", SidebarIcon.USERS);
         item("audit", "Audit Log", SidebarIcon.SHIELD);
@@ -370,6 +372,12 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
         names.add(roleLabel);
         JPanel east = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 14, 18));
         east.setOpaque(false);
+        JButton language = UITheme.button(Lang.isArabic() ? Lang.ENGLISH_NAME : Lang.ARABIC_NAME,
+                UITheme.ButtonStyle.SECONDARY);
+        language.setToolTipText("Change the language");
+        language.setVisible(previewOwner == null && system.getCurrentUser() != null);
+        language.addActionListener(e -> changeLanguage());
+        east.add(language);
         east.add(search);
         east.add(bellButton);
         JPanel account = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 12, 2));
@@ -433,6 +441,7 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
         navButtons.get("payroll").setText(PageAccess.isPersonal(system, "payroll") ? "My Payslips" : "Payroll");
         navButtons.get("complaints").setText(PageAccess.isPersonal(system, "complaints") ? "My Complaints"
                 : "Complaints");
+        navButtons.get("legal").setText(new LegalManager(system).mayOpenAny() ? "Legal Records" : "My Data Requests");
         boolean admin = me == null || me.getRole() == HrTypes.Role.ADMIN;
         cleanStartButton.setVisible(admin && previewOwner == null && adminOpen);
         logoutButton.setVisible(previewOwner == null);
@@ -554,8 +563,18 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
         sidebarPanel.repaint();
     }
 
+    private void changeLanguage() {
+        String chosen = Lang.isArabic() ? "en" : "ar";
+        system.getCurrentUser().getPreferences().setLanguage(chosen);
+        system.workspace().language = chosen;
+        restyle();
+    }
+
     private void applyTheme() {
         UserAccount me = system.getCurrentUser();
+        if (me != null && me.getPreferences().getLanguage() != null) {
+            Lang.use(me.getPreferences().getLanguage());
+        }
         UITheme.apply(RoleTheme.of(me == null ? null : me.getRole()), me == null ? null : me.getPreferences());
     }
 
@@ -739,7 +758,7 @@ public class DashboardFrame extends javax.swing.JFrame implements PageNavigator 
         for (String[] k : FeatureFinder.PAGES) {
             AbstractButton b = navButtons.get(k[0]);
             if (b != null && PageAccess.mayOpen(system, k[0])) {
-                features.put(b.getText() + " | " + k[1] + " " + k[2], () -> navigate(k[0]));
+                features.put(b.getText() + " | " + k[1] + " " + k[2] + " " + Lang.tr(b.getText()), () -> navigate(k[0]));
             }
         }
         UserAccount me = system.getCurrentUser();

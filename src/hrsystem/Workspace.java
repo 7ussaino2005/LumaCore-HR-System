@@ -43,6 +43,19 @@ final class Workspace implements Serializable {
     /** True after the sample pictures and biographies were added once. */
     boolean sampleProfiles;
 
+    /** Legal records (version 7), or null in older data. */
+    private LegalData legal;
+
+    /** Language of the sign-in screen: "ar", or null for English. */
+    String language;
+
+    LegalData legal() {
+        if (legal == null) {
+            legal = new LegalData();
+        }
+        return legal;
+    }
+
     private int nextId = 1;
 
     int takeId() {

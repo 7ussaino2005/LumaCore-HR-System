@@ -35,6 +35,7 @@ import javax.swing.JScrollBar;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.border.AbstractBorder;
 import javax.swing.border.Border;
@@ -308,6 +309,7 @@ public final class UITheme {
                 | javax.swing.UnsupportedLookAndFeelException exception) {
             // the default look and feel is still usable
         }
+        UIManager.put("LabelUI", TextLabelUI.class.getName());
         Font base = font(Font.PLAIN, 14);
         for (String key : new String[]{"Label.font", "Button.font",
             "TextField.font", "PasswordField.font", "TextArea.font",
@@ -521,11 +523,67 @@ public final class UITheme {
     }
 
     /**
+     * Name: TextButtonUI
+     * Purpose: Shows the text of a button in the chosen language.
+     */
+    private static class TextButtonUI extends BasicButtonUI {
+
+        /** Places the icon and the translated text and returns the text. */
+        private String place(AbstractButton b, Rectangle view, Rectangle icon, Rectangle text) {
+            Icon shown = b.getIcon();
+            return SwingUtilities.layoutCompoundLabel(b, b.getFontMetrics(b.getFont()), Lang.tr(b.getText()), shown,
+                    b.getVerticalAlignment(), TextLabelUI.side(b.getHorizontalAlignment()),
+                    b.getVerticalTextPosition(), b.getHorizontalTextPosition(), view, icon, text,
+                    b.getText() == null || b.getText().isEmpty() ? 0 : b.getIconTextGap());
+        }
+
+        @Override
+        public void paint(Graphics g, JComponent c) {
+            if (!Lang.isArabic()) {
+                super.paint(g, c);
+                return;
+            }
+            AbstractButton b = (AbstractButton) c;
+            Insets in = b.getInsets();
+            Rectangle view = new Rectangle(in.left, in.top, b.getWidth() - in.left - in.right,
+                    b.getHeight() - in.top - in.bottom);
+            Rectangle icon = new Rectangle();
+            Rectangle text = new Rectangle();
+            String shown = place(b, view, icon, text);
+            if (b.getIcon() != null) {
+                paintIcon(g, c, icon);
+            }
+            if (shown != null && !shown.isEmpty()) {
+                paintText(g, b, text, shown);
+            }
+        }
+
+        @Override
+        public Dimension getPreferredSize(JComponent c) {
+            if (!Lang.isArabic()) {
+                return super.getPreferredSize(c);
+            }
+            AbstractButton b = (AbstractButton) c;
+            Rectangle icon = new Rectangle();
+            Rectangle text = new Rectangle();
+            place(b, new Rectangle(Short.MAX_VALUE, Short.MAX_VALUE), icon, text);
+            Rectangle all = icon.union(text);
+            Insets in = b.getInsets();
+            return new Dimension(all.width + in.left + in.right, all.height + in.top + in.bottom);
+        }
+
+        @Override
+        public Dimension getMinimumSize(JComponent c) {
+            return Lang.isArabic() ? getPreferredSize(c) : super.getMinimumSize(c);
+        }
+    }
+
+    /**
      * Name: ModernButtonUI
      * Purpose: Paints flat, rounded buttons with hover and pressed
      * effects, independent of the operating system look and feel.
      */
-    private static final class ModernButtonUI extends BasicButtonUI {
+    private static final class ModernButtonUI extends TextButtonUI {
 
         /** The variant this UI paints. */
         private final ButtonStyle style;
@@ -602,7 +660,7 @@ public final class UITheme {
             }
             if (style == ButtonStyle.NAV && selected) {
                 g2.setColor(ON_SELECTED);
-                g2.fillRoundRect(0, 8, 4, h - 16, 4, 4);
+                g2.fillRoundRect(Lang.isArabic() ? w - 4 : 0, 8, 4, h - 16, 4, 4);
             }
             Object badge = c.getClientProperty("badge");
             if (style == ButtonStyle.NAV && badge instanceof Integer && (Integer) badge > 0) {
@@ -629,9 +687,10 @@ public final class UITheme {
             g.setFont(font(Font.BOLD, 11));
             FontMetrics fm = g.getFontMetrics();
             int bw = Math.max(20, fm.stringWidth(text) + 12);
-            g.fillRoundRect(w - bw - 10, (h - 18) / 2, bw, 18, 18, 18);
+            int left = Lang.isArabic() ? 10 : w - bw - 10;
+            g.fillRoundRect(left, (h - 18) / 2, bw, 18, 18, 18);
             g.setColor(Color.WHITE);
-            g.drawString(text, w - 10 - bw + (bw - fm.stringWidth(text)) / 2, (h - 18) / 2 + 13);
+            g.drawString(text, left + (bw - fm.stringWidth(text)) / 2, (h - 18) / 2 + 13);
         }
 
         @Override
@@ -699,12 +758,14 @@ public final class UITheme {
 
         @Override
         public Insets getBorderInsets(Component c) {
-            return new Insets(padding.top, padding.left, padding.bottom, padding.right);
+            return getBorderInsets(c, new Insets(0, 0, 0, 0));
         }
 
         @Override
         public Insets getBorderInsets(Component c, Insets insets) {
-            insets.set(padding.top, padding.left, padding.bottom, padding.right);
+            boolean turned = !c.getComponentOrientation().isLeftToRight();
+            insets.set(padding.top, turned ? padding.right : padding.left, padding.bottom,
+                    turned ? padding.left : padding.right);
             return insets;
         }
     }
@@ -816,7 +877,7 @@ public final class UITheme {
         g2.setColor(c.isEditable() && c.isEnabled() ? c.getBackground() : SURFACE_MUTED);
         g2.fillRoundRect(0, 0, c.getWidth(), c.getHeight(), RADIUS, RADIUS);
         if (icon != null) {
-            icon.paintIcon(c, g2, 14, (c.getHeight() - icon.getIconHeight()) / 2);
+            icon.paintIcon(c, g2, !c.getComponentOrientation().isLeftToRight() ? c.getWidth() - 14 - icon.getIconWidth() : 14, (c.getHeight() - icon.getIconHeight()) / 2);
         }
         if (c.getDocument().getLength() == 0 && placeholder != null) {
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
@@ -827,7 +888,8 @@ public final class UITheme {
             FontMetrics fm = g2.getFontMetrics();
             int y = c instanceof JTextArea ? in.top + fm.getAscent()
                     : (c.getHeight() - fm.getHeight()) / 2 + fm.getAscent();
-            g2.drawString(placeholder, in.left, y);
+            String hint = Lang.tr(placeholder);
+            g2.drawString(hint, !c.getComponentOrientation().isLeftToRight() ? c.getWidth() - in.right - fm.stringWidth(hint) : in.left, y);
         }
         g2.dispose();
     }
@@ -1017,6 +1079,9 @@ public final class UITheme {
      */
     public static void styleCheck(AbstractButton button) {
         boolean radio = button instanceof JRadioButton;
+        if (Lang.isArabic()) {
+            button.setUI(new TextButtonUI());
+        }
         button.setIcon(new CheckIcon(radio, false));
         button.setSelectedIcon(new CheckIcon(radio, true));
         button.setRolloverIcon(new CheckIcon(radio, false));

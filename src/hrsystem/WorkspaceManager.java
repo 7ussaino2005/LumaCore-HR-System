@@ -527,5 +527,6 @@ public class WorkspaceManager {
         data.contactRequests.removeIf(r -> r.employeeId == employeeId);
         data.recognitions.removeIf(r -> r.employeeId == employeeId);
         data.joinings.removeIf(j -> j.employeeId == employeeId);
+        LegalManager.purge(data.legal(), employeeId);
     }
 }

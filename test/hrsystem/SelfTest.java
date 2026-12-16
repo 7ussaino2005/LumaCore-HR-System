@@ -411,6 +411,12 @@ public final class SelfTest {
         System.out.println("\n[Monthly pay]");
         monthlyPay(s);
 
+        System.out.println("\n[Legal records]");
+        legalRecords(s, admin, emp);
+
+        System.out.println("\n[Arabic and highlighting]");
+        arabicAndHighlighting();
+
         System.out.println("\n[Themes]");
         java.util.Map<RoleTheme, Integer> count = new java.util.EnumMap<>(RoleTheme.class);
         for (HrTypes.Role r : HrTypes.Role.values()) {
@@ -894,6 +900,145 @@ public final class SelfTest {
             n += a.getAction().equals(action) ? 1 : 0;
         }
         return n;
+    }
+
+    private static void legalRecords(HrSystem s, UserAccount admin, UserAccount employee) throws Exception {
+        s.setCurrentUser(admin);
+        LegalManager lm = new LegalManager(s);
+        java.time.LocalDate due = java.time.LocalDate.of(2026, 1, 31);
+        check("No late-pay compensation when paid on time", LegalManager.lateRate(due, due) == 0
+                && LegalManager.lateCompensation(1000, due, due) == 0);
+        check("6% a year for up to six months late", LegalManager.lateRate(due, due.plusMonths(3)) == 6);
+        check("1% more for each later month, at most 12%", LegalManager.lateRate(due, due.plusMonths(7)) == 7
+                && LegalManager.lateRate(due, due.plusMonths(20)) == 12);
+        check("Compensation is wage x rate x days / 365",
+                Math.abs(LegalManager.lateCompensation(1000, due, due.plusDays(73)) - 12.0) < 0.001);
+        check("Midday minutes are counted in summer", LegalManager.middayMinutes(java.time.LocalDate.of(2026, 7, 1),
+                java.time.LocalTime.of(8, 0), java.time.LocalTime.of(14, 0)) == 120);
+        check("No midday rule outside 15 June to 31 August", LegalManager.middayMinutes(
+                java.time.LocalDate.of(2026, 3, 1), java.time.LocalTime.of(8, 0), java.time.LocalTime.of(17, 0)) == 0
+                && LegalManager.middayMinutes(java.time.LocalDate.of(2026, 8, 31), java.time.LocalTime.of(6, 0),
+                        java.time.LocalTime.of(11, 0)) == 0);
+
+        Employee e = s.getEmployees().get(0);
+        java.time.LocalDateTime known = HrDates.now().minusHours(2);
+        LegalRecord.Injury injury = lm.addInjury(e, known, "Workshop", "Fell from a ladder", "First aid", false);
+        check("Injury must be reported within 24 hours", injury.getDeadline().equals(known.plusHours(24))
+                && injury.getStatus() == LegalRecord.Status.OPEN);
+        refused("Injury report cannot be before the accident", () -> lm.reportInjury(injury, "Police station",
+                known.minusHours(1), ""));
+        for (String office : LegalRecord.Injury.OFFICES) {
+            lm.reportInjury(injury, office, known.plusHours(1), "R-1");
+        }
+        check("Injury is complete after the three offices", injury.getStatus() == LegalRecord.Status.DONE
+                && !injury.wasLate() && lm.buildInjuryReport(injury) != null);
+
+        lm.addMedical(e, "Before starting work", HrDates.today(), "Clinic A", "Fit for work", "", null);
+        boolean leak = false;
+        for (AuditEntry a : s.getAuditLog()) {
+            leak |= a.getDetails().contains("Clinic A") || a.getDetails().contains("Fit for work");
+        }
+        check("Audit log has no medical details", !leak);
+
+        LegalRecord.Breach breach = lm.addBreach(HrDates.now().minusHours(80), "Laptop with staff list lost", 3);
+        check("Breach older than 72 hours is overdue", breach.getStatus() == LegalRecord.Status.OVERDUE
+                && !lm.getOverdue().isEmpty());
+
+        refused("Non-compete over 12 months is refused", () -> lm.addNonCompete(e, HrDates.today(), 13, "Sales",
+                "Bahrain"));
+        LegalRecord.NonCompete nc = lm.addNonCompete(e, HrDates.today(), 6, "Sales", "Bahrain");
+        check("Non-compete runs 6 months after leaving", nc.getCells()[2].equals("6 months after leaving"));
+
+        LegalRecord.NursingBreak nb = new LegalRecord.NursingBreak(1, 0, "t", java.time.LocalDate.of(2026, 1, 1),
+                java.time.LocalTime.of(10, 0), java.time.LocalTime.of(14, 0));
+        check("Nursing breaks: 60 minutes to six months, 30 to one year, then none",
+                nb.getMinutes(java.time.LocalDate.of(2026, 3, 1)) == 60
+                && nb.getMinutes(java.time.LocalDate.of(2026, 9, 1)) == 30
+                && nb.getMinutes(java.time.LocalDate.of(2027, 1, 1)) == 0);
+        LegalRecord.WorkRules wr = new LegalRecord.WorkRules(2, "t", "Penalty list", java.time.LocalDate.of(2026, 1, 1));
+        check("Work rules are in force one month after sending", !wr.isInForce(java.time.LocalDate.of(2026, 1, 20))
+                && wr.isInForce(java.time.LocalDate.of(2026, 2, 1)));
+        refused("Ministry must be told 30 days before the worker (Art. 110)",
+                () -> OffboardingManager.checkClosure(HrDates.today().minusDays(10), HrDates.today()));
+        OffboardingManager.checkClosure(HrDates.today().minusDays(30), HrDates.today());
+        check("Closure notice 30 days after the Ministry is accepted", true);
+
+        Employee signed = null;
+        for (Employee x : s.getEmployees()) {
+            if (x.getProfile().getContract() != null && signed == null) {
+                signed = x;
+            }
+        }
+        check("Employment contract document is built in Arabic", signed == null || lm.buildContract(signed, true) != null);
+
+        s.setCurrentUser(employee);
+        Employee me = s.findEmployee(employee.getEmployeeId());
+        Employee other = s.getEmployees().get(1);
+        refused("Employee cannot file a privacy request for someone else",
+                () -> lm.addPrivacyRequest(other, "See my data", "Please send me my file"));
+        LegalRecord.PrivacyRequest pr = lm.addPrivacyRequest(me, "See my data", "Please send me my file");
+        check("Employee sees only their own requests", lm.getOwnRequests().size() == 1
+                && lm.getRows(LegalTopic.PRIVACY).isEmpty() && !lm.mayOpenAny());
+        refused("Employee cannot answer a privacy request", () -> lm.answerPrivacy(pr, "Done"));
+        refused("Employee cannot read medical checks", () -> lm.addMedical(me, "Regular check", HrDates.today(), "X",
+                "Fit for work", "", null));
+
+        s.setCurrentUser(admin);
+        refused("Same person cannot prepare and approve salaries",
+                () -> lm.setPayRoles(java.util.Arrays.asList("admin.test"), java.util.Arrays.asList("admin.test")));
+        lm.setPayRoles(java.util.Arrays.asList("hr.manager"), java.util.Arrays.asList("admin.test"));
+        refused("A user not chosen as maker cannot prepare salaries", () -> LegalManager.checkPayRole(s, false));
+        LegalManager.checkPayRole(s, true);
+        lm.setPayRoles(java.util.Collections.emptyList(), java.util.Collections.emptyList());
+        LegalManager.checkPayRole(s, false);
+        check("Chosen checker may approve; without a choice everyone with the permission may", true);
+
+        LegalManager.purge(s.workspace().legal(), e.getEmployeeId());
+        boolean left = false;
+        for (LegalRecord r : s.workspace().legal().records) {
+            left |= r.employeeId == e.getEmployeeId();
+        }
+        check("Legal records of a deleted employee are removed", !left);
+        s.setCurrentUser(null);
+    }
+
+    private static void arabicAndHighlighting() {
+        Lang.use("ar");
+        String employees = Lang.tr("Employees");
+        check("Known phrases are shown in Arabic", !employees.equals("Employees") && employees.matches(".*[\\u0600-\\u06FF].*"));
+        check("Names stay as they are", Lang.tr("Hussain Alaskari").equals("Hussain Alaskari"));
+        String filled = Lang.tr("Choose at most 5 people in total.");
+        check("Phrases with changing parts are filled", filled.contains("5") && !filled.contains("Choose"));
+        check("HTML tags are kept", Lang.tr("<html><b>Employees</b></html>").equals("<html><b>" + employees + "</b></html>"));
+        check("Dates get Arabic months", Lang.tr("13 Dec 2026").equals("13 ديسمبر 2026"));
+        Lang.use("en");
+        check("English is unchanged", Lang.tr("Employees").equals("Employees") && !Lang.isArabic());
+        javax.swing.JLabel label = new javax.swing.JLabel("Hello world");
+        label.setSize(300, 24);
+        check("Label text can be highlighted letter by letter", TextLabelUI.shownText(label).equals("Hello world")
+                && TextLabelUI.letterAt(label, 2, 12) == 0 && TextLabelUI.letterAt(label, 290, 12) == 11);
+        TextHighlighter.installGlobally();
+        javax.swing.JLabel words = new javax.swing.JLabel("Hello brave new world");
+        words.setFont(UITheme.font(java.awt.Font.PLAIN, 14));
+        words.setSize(400, 24);
+        java.awt.FontMetrics fm = words.getFontMetrics(words.getFont());
+        int from = fm.stringWidth("Hello ") + 1;
+        int to = fm.stringWidth("Hello brave new") - 1;
+        long t = System.currentTimeMillis();
+        int down = java.awt.event.InputEvent.BUTTON1_DOWN_MASK;
+        words.dispatchEvent(new java.awt.event.MouseEvent(words, java.awt.event.MouseEvent.MOUSE_PRESSED, t, down,
+                from, 12, 1, false, 1));
+        words.dispatchEvent(new java.awt.event.MouseEvent(words, java.awt.event.MouseEvent.MOUSE_DRAGGED, t + 20,
+                down, to, 12, 1, false, 1));
+        words.dispatchEvent(new java.awt.event.MouseEvent(words, java.awt.event.MouseEvent.MOUSE_RELEASED, t + 40,
+                0, to, 12, 1, false, 1));
+        check("Dragging over words highlights them", TextHighlighter.getText().equals("brave new"));
+        words.dispatchEvent(new java.awt.event.MouseEvent(words, java.awt.event.MouseEvent.MOUSE_PRESSED, t + 100,
+                down, from + 3, 12, 2, false, 1));
+        check("A double click highlights one word", TextHighlighter.getText().equals("brave"));
+        words.dispatchEvent(new java.awt.event.MouseEvent(words, java.awt.event.MouseEvent.MOUSE_PRESSED, t + 200,
+                down, from + 3, 12, 3, false, 1));
+        check("A triple click highlights the whole text", TextHighlighter.getText().equals("Hello brave new world"));
     }
 
     private static void monthlyPay(HrSystem s) {

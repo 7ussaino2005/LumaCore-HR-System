@@ -45,6 +45,12 @@ final class FlatTabs extends JTabbedPane {
         });
     }
 
+    /** The tab titles in the chosen language. */
+    @Override
+    public String getTitleAt(int index) {
+        return Lang.tr(super.getTitleAt(index));
+    }
+
     @Override
     public void updateUI() {
         setUI(new Look());

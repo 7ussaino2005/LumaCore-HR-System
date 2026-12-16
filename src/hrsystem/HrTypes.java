@@ -400,7 +400,9 @@ public final class HrTypes {
         /** Death of the worker (Art. 113). */
         DEATH("Death of Worker"),
         /** Termination without a legitimate reason (Art. 111). */
-        UNJUSTIFIED_TERMINATION("Termination without Valid Reason");
+        UNJUSTIFIED_TERMINATION("Termination without Valid Reason"),
+        /** The company closes, shrinks or changes its production system (Art. 110). */
+        CLOSURE("Closure or Downsizing (Art. 110)");
 
         private final String label;
 

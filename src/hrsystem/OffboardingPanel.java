@@ -94,6 +94,7 @@ public class OffboardingPanel extends PagePanel {
                         HrTypes.SeparationType.RESIGNATION)
                 .date("notice", "Notice / decision date", HrDates.today())
                 .date("last", "Last working day", HrDates.today().plusDays(30))
+                .date("ministry", "Ministry told on (closure or downsizing only)", null)
                 .combo("ground", "Art. 107 ground (summary dismissal only)", grounds, 0)
                 .check("served", "Notice period is worked or honoured", true)
                 .check("arb", "Termination is arbitrary (Arts. 104-105) - adds 50% compensation", false)
@@ -110,11 +111,19 @@ public class OffboardingPanel extends PagePanel {
                     OffboardingManager om = new OffboardingManager(system);
                     HrTypes.SeparationType type = form.getChoice("type");
                     int ground = form.<Integer>getChoice("ground");
+                    if (type == HrTypes.SeparationType.CLOSURE) {
+                        OffboardingManager.checkClosure(form.getOptionalDate("ministry"), form.getDate("notice"));
+                    }
                     List<String> warnings = om.check(e, type, form.getDate("notice"), form.getDate("last"), ground,
                             form.isChecked("served"));
                     if (!warnings.isEmpty() && !AppDialog.confirm(this, "Legal Checks", String.join("\n\n", warnings)
                             + "\n\nStart the separation?", "Start", true, null, null)) {
                         throw new IllegalArgumentException("Not started - review the points above.");
+                    }
+                    if (type == HrTypes.SeparationType.CLOSURE) {
+                        om.startClosure(e.getEmployeeId(), form.getOptionalDate("ministry"), form.getDate("notice"),
+                                form.getDate("last"), form.getText("reason"), form.isChecked("served"));
+                        return;
                     }
                     om.start(e.getEmployeeId(), type, form.getDate("notice"), form.getDate("last"), form.getText("reason"),
                             ground, form.isChecked("served"), form.isChecked("arb"));

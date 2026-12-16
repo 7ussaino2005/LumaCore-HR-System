@@ -60,6 +60,8 @@ public final class PageAccess {
             case "approvals":
                 return any(s, Permission.APPROVE_LEAVE, Permission.APPROVE_PAYROLL, Permission.MANAGE_RECORDS,
                         Permission.ISSUE_LETTERS);
+            case "legal":
+                return linked || any(s, Permission.MANAGE_RECORDS, Permission.VIEW_SALARY);
             case "joining":
                 return s.can(Permission.MANAGE_RECORDS);
             case "findings":
@@ -120,6 +122,8 @@ public final class PageAccess {
                 return !s.can(Permission.ISSUE_LETTERS);
             case "payroll":
                 return !s.can(Permission.VIEW_SALARY);
+            case "legal":
+                return !any(s, Permission.MANAGE_RECORDS, Permission.VIEW_SALARY);
             case "complaints":
                 return !any(s, Permission.MANAGE_COMPLAINTS, Permission.INVESTIGATE);
             default:

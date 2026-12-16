@@ -86,7 +86,8 @@ public class OffboardingManager {
         boolean byEmployer = type == HrTypes.SeparationType.TERMINATION_WITH_NOTICE
                 || type == HrTypes.SeparationType.SUMMARY_DISMISSAL
                 || type == HrTypes.SeparationType.PROBATION_TERMINATION
-                || type == HrTypes.SeparationType.UNJUSTIFIED_TERMINATION;
+                || type == HrTypes.SeparationType.UNJUSTIFIED_TERMINATION
+                || type == HrTypes.SeparationType.CLOSURE;
         long noticeGiven = HrDates.daysInclusive(noticeDate, lastDay) - 1;
         int noticeRequired = contract == null ? policy.intValue(PolicySettings.NOTICE_MIN_DAYS)
                 : Math.max(contract.getNoticeDays(), policy.intValue(PolicySettings.NOTICE_MIN_DAYS));
@@ -126,6 +127,7 @@ public class OffboardingManager {
             case RESIGNATION:
             case TERMINATION_WITH_NOTICE:
             case UNJUSTIFIED_TERMINATION:
+            case CLOSURE:
                 if (contract != null && contract.isInProbation(noticeDate)) {
                     w.add("The employee is still in probation - consider 'Termination during "
                             + "Probation' (Art. 21).");
@@ -197,6 +199,44 @@ public class OffboardingManager {
     }
 
     /**
+     * Name: checkClosure
+     * Purpose: Checks the Art. 110 rule: the Ministry of Labour must be told
+     * at least 30 days before the employee receives the notice.
+     *
+     * @param ministryTold the day the Ministry was told
+     * @param noticeDate the day of the employee's notice
+     * @throws IllegalArgumentException if the Ministry was not told in time
+     */
+    static void checkClosure(LocalDate ministryTold, LocalDate noticeDate) {
+        if (ministryTold == null) {
+            throw new IllegalArgumentException("Enter the date the Ministry of Labour was told (Art. 110).");
+        }
+        if (noticeDate.isBefore(ministryTold.plusDays(30))) {
+            throw new IllegalArgumentException("The Ministry must be told at least 30 days before the employee. "
+                    + "The earliest notice date is " + HrDates.format(ministryTold.plusDays(30)) + " (Art. 110).");
+        }
+    }
+
+    /**
+     * Name: startClosure
+     * Purpose: Opens a separation case for closure or downsizing.
+     *
+     * @param employeeId the employee
+     * @param ministryTold the day the Ministry was told
+     * @param noticeDate the day of the employee's notice
+     * @param lastDay last working day
+     * @param reason the reason given to the Ministry
+     * @param noticeServed true if the notice period is worked
+     * @return the new case
+     */
+    public OffboardingCase startClosure(int employeeId, LocalDate ministryTold, LocalDate noticeDate, LocalDate lastDay,
+            String reason, boolean noticeServed) {
+        checkClosure(ministryTold, noticeDate);
+        return open(employeeId, HrTypes.SeparationType.CLOSURE, noticeDate, lastDay, "Ministry told on "
+                + HrDates.format(ministryTold) + ". " + HrRecords.optional(reason), 0, noticeServed, false);
+    }
+
+    /**
      * Name: start
      * Purpose: Starts a separation case and moves the employee to the
      * notice period.
@@ -214,6 +254,14 @@ public class OffboardingManager {
      * @throws IllegalArgumentException if not allowed
      */
     public OffboardingCase start(int employeeId, HrTypes.SeparationType type, LocalDate noticeDate,
+            LocalDate lastDay, String reason, int summaryGround, boolean noticeServed, boolean arbitrary) {
+        if (type == HrTypes.SeparationType.CLOSURE) {
+            throw new IllegalArgumentException("Enter the date the Ministry of Labour was told (Art. 110).");
+        }
+        return open(employeeId, type, noticeDate, lastDay, reason, summaryGround, noticeServed, arbitrary);
+    }
+
+    private OffboardingCase open(int employeeId, HrTypes.SeparationType type, LocalDate noticeDate,
             LocalDate lastDay, String reason, int summaryGround, boolean noticeServed, boolean arbitrary) {
         system.require(UserAccount.Permission.EDIT_EMPLOYEES);
         Employee employee = system.findEmployeeOrThrow(employeeId);
@@ -308,7 +356,8 @@ public class OffboardingManager {
 
         // Notice pay in lieu (Art. 99(b))
         if (!c.isNoticeServed() && (c.getType() == HrTypes.SeparationType.TERMINATION_WITH_NOTICE
-                || c.getType() == HrTypes.SeparationType.UNJUSTIFIED_TERMINATION)) {
+                || c.getType() == HrTypes.SeparationType.UNJUSTIFIED_TERMINATION
+                || c.getType() == HrTypes.SeparationType.CLOSURE)) {
             Contract contract = p.getContract();
             int required = contract == null ? policy.intValue(PolicySettings.NOTICE_MIN_DAYS)
                     : Math.max(contract.getNoticeDays(), policy.intValue(PolicySettings.NOTICE_MIN_DAYS));
@@ -321,7 +370,8 @@ public class OffboardingManager {
         }
 
         // Compensation for unjustified termination (Art. 111)
-        if (c.getType() == HrTypes.SeparationType.UNJUSTIFIED_TERMINATION && hire != null) {
+        boolean closure = c.getType() == HrTypes.SeparationType.CLOSURE;
+        if ((c.getType() == HrTypes.SeparationType.UNJUSTIFIED_TERMINATION || closure) && hire != null) {
             Contract contract = p.getContract();
             long months = HrDates.fullMonths(hire, last);
             if (hire.plusMonths(months).isBefore(last)) {
@@ -348,10 +398,15 @@ public class OffboardingManager {
                 basis = "Art. 111(b): " + LegalRule.format(perMonth) + " days' wage x " + months
                         + " months (min 1, max 12 months' wage)";
             }
-            if (comp > 0) {
-                s.addLine("Compensation for termination without valid reason", Payslip.round(comp), basis);
+            if (closure) {
+                comp = comp / 2;
+                basis = "Art. 110: half of " + basis;
             }
-            if (c.isArbitrary() && comp > 0 && months > 3) {
+            if (comp > 0) {
+                s.addLine(closure ? "Compensation for closure or downsizing"
+                        : "Compensation for termination without valid reason", Payslip.round(comp), basis);
+            }
+            if (!closure && c.isArbitrary() && comp > 0 && months > 3) {
                 s.addLine("Additional compensation - arbitrary dismissal", Payslip.round(comp * 0.5),
                         "Art. 111(e): half of the compensation");
             }

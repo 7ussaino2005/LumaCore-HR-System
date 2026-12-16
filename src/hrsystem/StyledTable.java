@@ -131,7 +131,7 @@ public class StyledTable extends JTable {
         super.paintComponent(g);
         if (getRowCount() == 0) { // a message instead of a hollow area
             java.awt.Rectangle r = getVisibleRect();
-            String text = "Nothing to show here yet";
+            String text = Lang.tr("Nothing to show here yet");
             java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
             g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
                     java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -447,6 +447,8 @@ public class StyledTable extends JTable {
     public static final class Badge extends JComponent {
         private static final long serialVersionUID = 1L;
         private final String text;
+        /** The text in the language of the program. */
+        private final String shown;
         private final Color background;
         private final Color foreground;
 
@@ -460,11 +462,12 @@ public class StyledTable extends JTable {
          */
         public Badge(String text, Color background, Color foreground) {
             this.text = text;
+            this.shown = Lang.tr(text);
             this.background = background;
             this.foreground = foreground;
             setFont(UITheme.font(Font.BOLD, 12));
             FontMetrics fm = getFontMetrics(getFont());
-            setPreferredSize(new Dimension(fm.stringWidth(text) + 26, 26));
+            setPreferredSize(new Dimension(fm.stringWidth(shown) + 26, 26));
             setSize(getPreferredSize());
         }
 
@@ -480,7 +483,7 @@ public class StyledTable extends JTable {
             g2.setColor(foreground);
             g2.setFont(getFont());
             FontMetrics fm = g2.getFontMetrics();
-            g2.drawString(text, (getWidth() - fm.stringWidth(text)) / 2,
+            g2.drawString(shown, (getWidth() - fm.stringWidth(shown)) / 2,
                     (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
             g2.dispose();
         }

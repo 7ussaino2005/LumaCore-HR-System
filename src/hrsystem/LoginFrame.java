@@ -34,6 +34,9 @@ public class LoginFrame extends javax.swing.JFrame {
 
     private static final long serialVersionUID = 1L;
 
+    /** True after the user pressed the language button on this screen. */
+    private boolean languageChosen;
+
     /** Handles loading and saving of the data files. */
     private final DataManager dataManager;
 
@@ -75,6 +78,7 @@ public class LoginFrame extends javax.swing.JFrame {
         }
         this.dataManager = dataManager;
         this.system = system;
+        Lang.use(system == null ? null : system.workspace().language);
         UITheme.apply(RoleTheme.of(null));
         initComponents();
         applyStyle();
@@ -114,6 +118,9 @@ public class LoginFrame extends javax.swing.JFrame {
                 clearLoginError();
             }
         };
+        // usernames and passwords are typed in Latin letters, so they stay left to right in Arabic
+        Lang.keepLeftToRight(usernameField);
+        Lang.keepLeftToRight(passwordField);
         usernameField.getDocument().addDocumentListener(clearOnType);
         passwordField.getDocument().addDocumentListener(clearOnType);
         UITheme.styleCheck(rememberCheckBox);
@@ -197,8 +204,25 @@ public class LoginFrame extends javax.swing.JFrame {
             showLoginError("You must choose a new password before you can continue.", passwordField);
             return;
         }
+        if (languageChosen) {
+            account.getPreferences().setLanguage(Lang.isArabic() ? "ar" : "en");
+        }
         dataManager.saveSystem(system);
         new DashboardFrame(dataManager, system, account.getDisplayName()).setVisible(true);
+        dispose();
+    }
+
+    /** Opens the sign-in screen again in the other language. */
+    private void changeLanguage() {
+        if (working) {
+            return;
+        }
+        system.workspace().language = Lang.isArabic() ? "en" : "ar";
+        languageChosen = true;
+        LoginFrame fresh = new LoginFrame(dataManager, system);
+        fresh.languageChosen = true;
+        fresh.setBounds(getBounds());
+        fresh.setVisible(true);
         dispose();
     }
 
@@ -224,11 +248,14 @@ public class LoginFrame extends javax.swing.JFrame {
         words.setOpaque(false);
         words.setLayout(new BoxLayout(words, BoxLayout.Y_AXIS));
         words.setBorder(BorderFactory.createEmptyBorder(0, 48, 48, 48));
-        words.add(UITheme.label("<html><div style='width:260px'>Welcome to LumaCore</div></html>", Font.BOLD, 34,
-                Color.WHITE));
+        // in Arabic the text block starts at the right edge and the title stays on one line
+        String align = Lang.isArabic() ? " align='right'" : "";
+        String titleWidth = Lang.isArabic() ? "420px" : "260px";
+        words.add(UITheme.label("<html><div style='width:" + titleWidth + "'" + align + ">Welcome to LumaCore</div></html>",
+                Font.BOLD, 34, Color.WHITE));
         words.add(Box.createVerticalStrut(10));
-        words.add(UITheme.label("<html><div style='width:300px'>People, pay and policies of LumaCore Engineering "
-                + "in one secure place.</div></html>", Font.PLAIN, 16, new Color(0xE5E7EB)));
+        words.add(UITheme.label("<html><div style='width:300px'" + align + ">People, pay and policies of LumaCore "
+                + "Engineering in one secure place.</div></html>", Font.PLAIN, 16, new Color(0xE5E7EB)));
         words.add(Box.createVerticalStrut(18));
         words.add(UITheme.label("Manama, Kingdom of Bahrain", Font.PLAIN, 13, new Color(0xCBD5E1)));
         photo.add(words, BorderLayout.SOUTH);
@@ -290,7 +317,16 @@ public class LoginFrame extends javax.swing.JFrame {
         c.gridy = 1;
         c.weighty = 0;
         c.insets = new Insets(0, 0, 2, 0);
-        side.add(credits, c);
+        JPanel links = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 8, 0));
+        links.setOpaque(false);
+        JButton language = UITheme.button(Lang.isArabic() ? Lang.ENGLISH_NAME : Lang.ARABIC_NAME,
+                UITheme.ButtonStyle.SECONDARY);
+        language.setToolTipText("Change the language");
+        language.setVisible(system != null);
+        language.addActionListener(e -> changeLanguage());
+        links.add(language);
+        links.add(credits);
+        side.add(links, c);
         c.gridy = 2;
         c.insets = new Insets(0, 0, 18, 0);
         side.add(footerLabel, c);

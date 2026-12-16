@@ -198,7 +198,7 @@ public final class Charts {
                 int y = 4 + i * ROW;
                 g2.setColor(i == hover ? UITheme.TEXT : UITheme.TEXT);
                 g2.setFont(getFont());
-                g2.drawString(shorten(it.label, fm, labelWidth - 12), 0, y + 18);
+                g2.drawString(shorten(Lang.tr(it.label), fm, labelWidth - 12), 0, y + 18);
                 g2.setColor(UITheme.NEUTRAL_SOFT);
                 g2.fillRoundRect(labelWidth, y + 6, barArea, 16, 8, 8);
                 int w = max <= 0 ? 0 : (int) Math.round(barArea * it.value / max);
@@ -309,7 +309,7 @@ public final class Charts {
             g2.setFont(UITheme.font(Font.PLAIN, s >= 150 ? 11 : 10));
             fm = g2.getFontMetrics();
             g2.setColor(UITheme.TEXT_MUTED);
-            g2.drawString(centreLabel, 5 + (s - fm.stringWidth(centreLabel)) / 2, 5 + s / 2 + 20);
+            g2.drawString(Lang.tr(centreLabel), 5 + (s - fm.stringWidth(Lang.tr(centreLabel))) / 2, 5 + s / 2 + 20);
             int lx = s + 26;
             boolean narrow = getWidth() - lx < 170; // no room for the percentage
             g2.setFont(getFont());
@@ -321,7 +321,7 @@ public final class Charts {
                 g2.fillRoundRect(lx, y, 12, 12, 4, 4);
                 g2.setColor(i == hover ? UITheme.TEXT : UITheme.TEXT);
                 String pct = total <= 0 ? "0%" : Math.round(it.value * 100 / total) + "%";
-                g2.drawString(shorten(it.label, fm, getWidth() - lx - (narrow ? 58 : 90)), lx + 20, y + 11);
+                g2.drawString(shorten(Lang.tr(it.label), fm, getWidth() - lx - (narrow ? 58 : 90)), lx + 20, y + 11);
                 g2.setFont(UITheme.font(Font.BOLD, 12));
                 g2.drawString(LegalRule.format(it.value) + (narrow ? "" : "  " + pct),
                         getWidth() - (narrow ? 32 : 70), y + 11);
@@ -400,7 +400,7 @@ public final class Charts {
                 g2.fillRect(x, bottom - Math.min(h, 4), w, Math.min(h, 4));
                 g2.setColor(UITheme.TEXT_MUTED);
                 g2.setFont(getFont());
-                String label = shorten(it.label, fm, slot - 4);
+                String label = shorten(Lang.tr(it.label), fm, slot - 4);
                 if (i == 0 && base > 0 && bottom - h > 40) {
                     g2.setFont(UITheme.font(Font.PLAIN, 10));
                     g2.drawString("axis from " + String.format("%,dk", Math.round(base / 1000)), 2, 10);

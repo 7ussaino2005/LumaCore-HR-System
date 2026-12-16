@@ -339,6 +339,10 @@ public class AlertCenter {
                         "Employees asked HR for letters or certificates", "letters", 0, null));
             }
         }
+        for (String overdue : new LegalManager(system).getOverdue()) {
+            list.add(new Alert(Severity.CRITICAL, "Legal", overdue, "The legal deadline has passed. Open Legal Records.",
+                    "legal", 0, null));
+        }
         if (system.can(UserAccount.Permission.MANAGE_FLEET)) {
             for (String a : new FleetManager(system).getAlerts()) {
                 String[] p = a.split("\\|");

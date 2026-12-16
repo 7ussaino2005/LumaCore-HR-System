@@ -48,6 +48,7 @@ public class FeatureFinder extends ModalDialog {
         {"complaints", "Complaints", "complaint harassment bullying investigation grievance"},
         {"offboarding", "Offboarding", "resignation termination end of service gratuity"},
         {"policies", "Policies", "labour law rules handbook"},
+        {"legal", "Legal Records", "injury accident contract privacy breach medical safety equal pay non-compete breastfeeding"},
         {"users", "Users & Access", "accounts roles permissions password reset"},
         {"audit", "Audit Log", "history who changed"}, {"findings", "Audit Findings", "auditor report"},
         {"company", "Company Settings", "letterhead stamp signature logo security"},
